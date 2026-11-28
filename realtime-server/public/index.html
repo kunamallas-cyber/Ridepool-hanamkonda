@@ -1,0 +1,3283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RidePool — Smart Carpool &amp; Bikepool Platform</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    #map {
+      height: 360px;
+      width: 100%;
+      z-index: 1;
+    }
+    @media (min-width: 1024px) {
+      #map {
+        height: calc(100vh - 148px);
+        min-height: 520px;
+      }
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .leaflet-popup-content-wrapper {
+      border-radius: 12px;
+      box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.15);
+    }
+    .pulse-dot {
+      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }
+      70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+  </style>
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center shadow-sm">
+          <i data-lucide="car-front" class="w-5 h-5 text-slate-950"></i>
+        </div>
+        <div>
+          <span class="text-lg font-bold tracking-tight">RidePool</span>
+          <span class="hidden sm:inline-block ml-2 text-xs px-2 py-0.5 rounded-full bg-slate-800 text-emerald-400 font-medium border border-slate-700">Hanamkonda • Intercity</span>
+        </div>
+      </div>
+
+      <!-- Mode Tabs -->
+      <nav class="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-700/80" aria-label="Primary Navigation">
+        <button id="tab-find" data-tab="find" class="nav-tab whitespace-nowrap px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-emerald-500 text-slate-950 shadow-sm">
+          Find a Pool
+        </button>
+        <button id="tab-riders" data-tab="riders" class="nav-tab whitespace-nowrap px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-300 hover:text-white">
+          Find Riders
+        </button>
+        <button id="tab-offer" data-tab="offer" class="nav-tab whitespace-nowrap px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-300 hover:text-white">
+          Offer a Ride
+        </button>
+        <button id="tab-myrides" data-tab="myrides" class="nav-tab whitespace-nowrap px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-300 hover:text-white flex items-center gap-1.5">
+          <span>My Rides</span>
+          <span id="myrides-badge" class="hidden px-1.5 py-0.2 text-[10px] rounded-full bg-emerald-500 text-slate-950 font-bold">0</span>
+        </button>
+      </nav>
+
+      <!-- Live Impact, Wallet, SOS & Profile Menu -->
+      <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div class="hidden 2xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs">
+          <i data-lucide="leaf" class="w-4 h-4 text-emerald-400"></i>
+          <span class="text-slate-300">Saved:</span>
+          <span id="header-saved-rupees" class="font-bold text-white">₹0</span>
+          <span class="text-slate-500">|</span>
+          <span id="header-saved-co2" class="font-semibold text-emerald-400">0.0 kg CO₂</span>
+        </div>
+
+        <button id="header-chat-btn" type="button" class="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white transition-colors" title="Ride Chat">
+          <i data-lucide="message-circle" class="w-4 h-4 text-emerald-400"></i>
+          <span class="hidden sm:inline">Chat</span>
+          <span id="chat-unread-badge" class="hidden absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-extrabold flex items-center justify-center">0</span>
+        </button>
+
+        <button id="header-wallet-btn" type="button" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white transition-colors" title="Payments &amp; Wallet">
+          <i data-lucide="wallet" class="w-4 h-4 text-emerald-400"></i>
+          <span id="header-wallet-balance">₹500</span>
+        </button>
+
+        <button id="header-sos-btn" type="button" class="hidden md:flex px-2.5 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-semibold items-center gap-1.5 transition-colors">
+          <i data-lucide="shield-alert" class="w-4 h-4"></i>
+          <span>Safety</span>
+        </button>
+
+        <!-- Profile Menu Trigger & Dropdown -->
+        <div class="relative" id="profile-menu-wrapper">
+          <button id="profile-menu-btn" type="button" class="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors">
+            <span id="header-user-avatar" class="w-7 h-7 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center">
+              <i data-lucide="user" class="w-4 h-4"></i>
+            </span>
+            <span id="header-user-label" class="hidden sm:inline text-xs font-semibold text-white max-w-[96px] truncate">Sign In</span>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+          </button>
+
+          <div id="profile-dropdown" class="hidden absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-slate-200 text-slate-800 overflow-hidden z-50">
+            <div id="dropdown-user-header" class="px-4 py-3 bg-slate-50 border-b border-slate-100">
+              <p id="dropdown-user-name" class="text-sm font-bold text-slate-900">Guest Commuter</p>
+              <p id="dropdown-user-sub" class="text-xs text-slate-500 truncate">Sign in to sync rides &amp; payments</p>
+            </div>
+            <div class="p-1.5 space-y-0.5 text-xs font-semibold">
+              <button id="menu-open-profile" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 text-left">
+                <i data-lucide="user-circle" class="w-4 h-4 text-slate-500"></i>
+                <span>My Profile</span>
+              </button>
+              <button id="menu-open-payments" type="button" class="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 text-left">
+                <span class="flex items-center gap-2.5">
+                  <i data-lucide="credit-card" class="w-4 h-4 text-emerald-600"></i>
+                  <span>Payments &amp; Wallet</span>
+                </span>
+                <span id="dropdown-wallet-badge" class="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">₹500</span>
+              </button>
+              <button id="menu-open-login" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 text-left">
+                <i data-lucide="log-in" class="w-4 h-4 text-sky-600"></i>
+                <span>Login</span>
+              </button>
+              <button id="menu-open-register" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 text-left">
+                <i data-lucide="user-plus" class="w-4 h-4 text-emerald-600"></i>
+                <span>Register Account</span>
+              </button>
+              <button id="menu-open-sos" type="button" class="md:hidden w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-600 text-left">
+                <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                <span>Safety &amp; SOS</span>
+              </button>
+              <button id="menu-signout" type="button" class="hidden w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-600 text-left border-t border-slate-100 mt-1 pt-2">
+                <i data-lucide="log-out" class="w-4 h-4"></i>
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 lg:py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+    <!-- Left Panel: Controls & Listings -->
+    <section class="lg:col-span-5 xl:col-span-5 flex flex-col gap-4">
+
+      <!-- VIEW 1: FIND A POOL -->
+      <div id="view-find" class="space-y-4">
+        <!-- Search & Route Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-4 space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <h1 class="text-base font-bold text-slate-900">Book a shared ride</h1>
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200" role="group" aria-label="Trip scope">
+              <button type="button" id="scope-city" data-scope="city" class="scope-btn px-3 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-xs transition-all">City Commute</button>
+              <button type="button" id="scope-intercity" data-scope="intercity" class="scope-btn px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all">Intercity</button>
+            </div>
+          </div>
+
+          <!-- Pickup / Dropoff Inputs -->
+          <div class="relative space-y-2.5">
+            <div class="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-100">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+              <div class="flex-1 min-w-0">
+                <label for="search-pickup" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Pickup Hub</label>
+                <select id="search-pickup" class="w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none cursor-pointer"></select>
+              </div>
+            </div>
+
+            <button id="swap-route-btn" type="button" title="Swap pickup and dropoff" class="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-white border border-slate-200 shadow-sm hover:bg-slate-50 flex items-center justify-center text-slate-600 transition-transform active:scale-95">
+              <i data-lucide="arrow-up-down" class="w-4 h-4"></i>
+            </button>
+
+            <div class="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-100">
+              <span class="w-2.5 h-2.5 rounded-sm bg-slate-900 shrink-0"></span>
+              <div class="flex-1 min-w-0">
+                <label for="search-dropoff" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Dropoff Hub</label>
+                <select id="search-dropoff" class="w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none cursor-pointer"></select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Seats, Vehicle & Sort Row -->
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label for="search-seats" class="block text-[11px] font-medium text-slate-500 mb-1">Seats</label>
+              <select id="search-seats" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500">
+                <option value="1">1 Seat</option>
+                <option value="2">2 Seats</option>
+                <option value="3">3 Seats</option>
+              </select>
+            </div>
+            <div>
+              <label for="search-vehicle" class="block text-[11px] font-medium text-slate-500 mb-1">Mode</label>
+              <select id="search-vehicle" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500">
+                <option value="all">Car &amp; Bike</option>
+                <option value="car">Carpool</option>
+                <option value="bike">Bikepool</option>
+              </select>
+            </div>
+            <div>
+              <label for="search-sort" class="block text-[11px] font-medium text-slate-500 mb-1">Sort by</label>
+              <select id="search-sort" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500">
+                <option value="price">Lowest Fare</option>
+                <option value="time">Earliest</option>
+                <option value="rating">Top Rated</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Intercity Date Row (shown in Intercity mode) -->
+          <div id="intercity-date-row" class="hidden flex items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3 py-2">
+            <div class="flex items-center gap-2 text-xs font-semibold text-emerald-900">
+              <i data-lucide="calendar" class="w-4 h-4 text-emerald-600"></i>
+              <span>Travel Date</span>
+            </div>
+            <select id="search-date" class="bg-white border border-emerald-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500">
+              <option value="all">Any Date</option>
+              <option value="Today">Today</option>
+              <option value="Tomorrow">Tomorrow</option>
+              <option value="This Weekend">This Weekend</option>
+            </select>
+          </div>
+
+          <!-- Filter Chips -->
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <button type="button" id="filter-verified" class="filter-chip px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 text-slate-600 hover:border-emerald-400 transition-colors flex items-center gap-1">
+              <i data-lucide="badge-check" class="w-3.5 h-3.5"></i>
+              <span>Work Verified</span>
+            </button>
+            <button type="button" id="filter-women" class="filter-chip px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 text-slate-600 hover:border-emerald-400 transition-colors flex items-center gap-1">
+              <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+              <span>Women Only</span>
+            </button>
+            <button type="button" id="filter-instant" class="filter-chip px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 text-slate-600 hover:border-emerald-400 transition-colors flex items-center gap-1">
+              <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+              <span>Instant Book</span>
+            </button>
+            <button type="button" id="filter-quiet" class="filter-chip px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 text-slate-600 hover:border-emerald-400 transition-colors flex items-center gap-1">
+              <i data-lucide="volume-x" class="w-3.5 h-3.5"></i>
+              <span>Quiet Ride</span>
+            </button>
+            <button type="button" id="filter-reset" class="ml-auto text-xs font-semibold text-slate-500 hover:text-slate-800 underline">
+              Show all corridors
+            </button>
+          </div>
+        </div>
+
+        <!-- Results Header -->
+        <div class="flex items-center justify-between gap-2 px-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <p id="results-count" class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Available Rides</p>
+            <p id="route-estimate-pill" class="text-xs font-medium text-slate-600 truncate"></p>
+          </div>
+          <button type="button" id="open-post-request-btn" class="shrink-0 text-xs font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1">
+            <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+            <span>Post Request</span>
+          </button>
+        </div>
+
+        <!-- Ride Cards List -->
+        <div id="rides-list" class="space-y-3 lg:max-h-[calc(100vh-440px)] lg:overflow-y-auto custom-scroll pr-0.5"></div>
+      </div>
+
+      <!-- VIEW 1B: FIND RIDERS (Car Owner Passenger Search) -->
+      <div id="view-riders" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-4 space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Find passengers on your route</h2>
+              <p class="text-[11px] text-slate-500">Match with verified riders heading to your destination</p>
+            </div>
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0">
+              <button type="button" id="rider-scope-city" data-rider-scope="city" class="rider-scope-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white transition-all">City</button>
+              <button type="button" id="rider-scope-intercity" data-rider-scope="intercity" class="rider-scope-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all">Intercity</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              <label for="rider-filter-from" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Your Start Hub</label>
+              <select id="rider-filter-from" class="w-full bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"></select>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              <label for="rider-filter-to" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Your Destination</label>
+              <select id="rider-filter-to" class="w-full bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"></select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="rider-filter-verified" class="px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 text-slate-600 hover:border-emerald-400 transition-colors flex items-center gap-1">
+              <i data-lucide="badge-check" class="w-3.5 h-3.5"></i>
+              <span>Work Verified</span>
+            </button>
+            <button type="button" id="rider-filter-women" class="px-2.5 py-1.5 rounded-full text-xs font-medium border border-slate-200 text-slate-600 hover:border-emerald-400 transition-colors flex items-center gap-1">
+              <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+              <span>Women Riders</span>
+            </button>
+            <button type="button" id="rider-filter-reset" class="ml-auto text-xs font-semibold text-slate-500 hover:text-slate-800 underline">Show all</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between px-1">
+          <p id="rider-requests-count" class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Passenger Requests</p>
+          <button type="button" id="open-car-owner-reg-shortcut" class="text-xs font-semibold text-emerald-700 hover:underline">Register my car</button>
+        </div>
+
+        <div id="rider-requests-list" class="space-y-3 lg:max-h-[calc(100vh-420px)] lg:overflow-y-auto custom-scroll pr-0.5"></div>
+      </div>
+
+      <!-- VIEW 2: OFFER A RIDE -->
+      <div id="view-offer" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-5 space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">Offer empty seats</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Share your daily city commute or highway intercity drive and split fuel costs.</p>
+            </div>
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0">
+              <button type="button" id="offer-scope-city" data-offer-scope="city" class="offer-scope-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white transition-all">City</button>
+              <button type="button" id="offer-scope-intercity" data-offer-scope="intercity" class="offer-scope-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all">Intercity</button>
+            </div>
+          </div>
+
+          <form id="offer-form" class="space-y-3.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="offer-pickup" class="block text-xs font-semibold text-slate-700 mb-1">Starting Hub</label>
+                <select id="offer-pickup" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500"></select>
+              </div>
+              <div>
+                <label for="offer-dropoff" class="block text-xs font-semibold text-slate-700 mb-1">Destination Hub</label>
+                <select id="offer-dropoff" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500"></select>
+              </div>
+            </div>
+
+            <div id="offer-intercity-fields" class="hidden grid grid-cols-2 gap-3">
+              <div>
+                <label for="offer-date" class="block text-xs font-semibold text-slate-700 mb-1">Travel Date</label>
+                <select id="offer-date" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500">
+                  <option value="Today">Today</option>
+                  <option value="Tomorrow" selected>Tomorrow</option>
+                  <option value="This Weekend">This Weekend</option>
+                </select>
+              </div>
+              <div>
+                <label for="offer-luggage" class="block text-xs font-semibold text-slate-700 mb-1">Luggage Allowed</label>
+                <select id="offer-luggage" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500">
+                  <option value="1 cabin bag">1 cabin bag</option>
+                  <option value="1 large suitcase">1 large suitcase</option>
+                  <option value="Backpack only">Backpack only</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="offer-time" class="block text-xs font-semibold text-slate-700 mb-1">Departure Time</label>
+                <input id="offer-time" type="time" value="09:15" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500" />
+              </div>
+              <div>
+                <label for="offer-vehicle-type" class="block text-xs font-semibold text-slate-700 mb-1">Vehicle Type</label>
+                <select id="offer-vehicle-type" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500">
+                  <option value="car">Car (Carpool)</option>
+                  <option value="bike">Two-Wheeler (Bikepool)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="offer-driver-name" class="block text-xs font-semibold text-slate-700 mb-1">Your Name</label>
+                <input id="offer-driver-name" type="text" value="Aarav Reddy" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500" />
+              </div>
+              <div>
+                <label for="offer-car-model" class="block text-xs font-semibold text-slate-700 mb-1">Vehicle Model</label>
+                <input id="offer-car-model" type="text" value="Hyundai Creta (White)" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="offer-seats" class="block text-xs font-semibold text-slate-700 mb-1">Seats to Share</label>
+                <select id="offer-seats" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-emerald-500">
+                  <option value="1">1 Seat</option>
+                  <option value="2">2 Seats</option>
+                  <option value="3" selected>3 Seats</option>
+                  <option value="4">4 Seats</option>
+                </select>
+              </div>
+              <div>
+                <label for="offer-price" class="block text-xs font-semibold text-slate-700 mb-1">Fare per Seat (₹)</label>
+                <input id="offer-price" type="number" min="20" max="1500" step="5" value="85" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-emerald-700 focus:outline-none focus:border-emerald-500" />
+              </div>
+            </div>
+
+            <!-- Smart Fare Estimator Hint -->
+            <div id="offer-fare-hint" class="bg-emerald-50 border border-emerald-200/80 rounded-xl p-3 flex items-center justify-between text-xs">
+              <div class="text-emerald-900">
+                <span class="font-semibold">Suggested fair split:</span>
+                <span id="suggested-fare-text">₹80–₹110 / seat</span>
+              </div>
+              <button type="button" id="apply-suggested-fare" class="font-bold text-emerald-700 hover:text-emerald-900 underline">Apply</button>
+            </div>
+
+            <!-- Preferences -->
+            <div class="flex flex-wrap gap-3 pt-1">
+              <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <input id="offer-instant" type="checkbox" checked class="rounded text-emerald-600 focus:ring-emerald-500" />
+                <span>Instant Book</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <input id="offer-women" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
+                <span>Women-Only Pool</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <input id="offer-ac" type="checkbox" checked class="rounded text-emerald-600 focus:ring-emerald-500" />
+                <span>AC &amp; Non-Smoking</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <input id="offer-recurring" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
+                <span>Repeat Mon–Fri</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <input id="offer-quiet" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
+                <span>Quiet / Work-Friendly</span>
+              </label>
+            </div>
+
+            <button type="submit" class="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm shadow-sm transition-colors flex items-center justify-center gap-2">
+              <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-400"></i>
+              <span>Publish Carpool Ride</span>
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- VIEW 3: MY RIDES -->
+      <div id="view-myrides" class="hidden space-y-4">
+        <!-- Impact Summary Cards -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 text-center">
+            <p class="text-[11px] font-medium text-slate-500">Money Saved</p>
+            <p id="stat-money" class="text-lg font-extrabold text-emerald-600 mt-0.5">₹0</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 text-center">
+            <p class="text-[11px] font-medium text-slate-500">CO₂ Avoided</p>
+            <p id="stat-co2" class="text-lg font-extrabold text-slate-900 mt-0.5">0.0 kg</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 text-center">
+            <p class="text-[11px] font-medium text-slate-500">Trips Shared</p>
+            <p id="stat-trips" class="text-lg font-extrabold text-slate-900 mt-0.5">0</p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="ticket" class="w-4 h-4 text-emerald-600"></i>
+            <span>Booked Rides</span>
+          </h2>
+          <div id="my-bookings-list" class="space-y-3"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="users" class="w-4 h-4 text-sky-600"></i>
+            <span>Matched Passengers (As Car Owner)</span>
+          </h2>
+          <div id="my-matched-riders-list" class="space-y-3"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="car" class="w-4 h-4 text-slate-700"></i>
+            <span>Rides You Offered</span>
+          </h2>
+          <div id="my-offered-list" class="space-y-3"></div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Right Panel: Interactive Live Map & Active Route Card -->
+    <section class="lg:col-span-7 xl:col-span-7 space-y-3.5">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden relative">
+        <!-- Map Top Overlay Bar -->
+        <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-white">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 pulse-dot"></span>
+            <span id="map-route-title" class="text-sm font-bold text-slate-900">Hanamkonda–Warangal Carpool Network</span>
+          </div>
+          <div class="flex items-center gap-3 text-xs text-slate-500">
+            <span id="map-distance-badge" class="font-semibold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-full">Select a ride to preview route</span>
+            <button id="recenter-map-btn" type="button" class="text-emerald-700 hover:text-emerald-900 font-semibold flex items-center gap-1">
+              <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i>
+              <span>Recenter</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Leaflet Map Container -->
+        <div id="map"></div>
+
+        <!-- Selected Ride Quick Bar (appears when a ride is selected) -->
+        <div id="selected-ride-bar" class="hidden border-t border-slate-200 bg-slate-50/95 p-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div id="sel-avatar" class="w-11 h-11 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-sm shrink-0"></div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 id="sel-driver" class="text-sm font-bold text-slate-900"></h3>
+                  <span id="sel-rating" class="text-xs font-semibold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md"></span>
+                </div>
+                <p id="sel-meta" class="text-xs text-slate-600 mt-0.5"></p>
+              </div>
+            </div>
+            <div class="flex items-center justify-between sm:justify-end gap-4">
+              <div class="text-left sm:text-right">
+                <p id="sel-price" class="text-lg font-extrabold text-slate-900 leading-none"></p>
+                <p id="sel-savings" class="text-[11px] font-semibold text-emerald-700 mt-1"></p>
+              </div>
+              <button id="sel-chat-btn" type="button" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-semibold text-xs sm:text-sm transition-colors flex items-center gap-1.5">
+                <i data-lucide="message-circle" class="w-4 h-4 text-emerald-600"></i>
+                <span>Chat</span>
+              </button>
+              <button id="sel-book-btn" type="button" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm shadow-sm transition-colors">
+                Book Seat
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Booking Confirmation Modal -->
+  <div id="booking-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold">Confirm Carpool Seat</h3>
+          <p class="text-xs text-slate-400">Cashless &amp; verified commuter ride</p>
+        </div>
+        <button id="close-booking-modal" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div id="modal-ride-summary" class="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-2 text-sm"></div>
+
+        <label class="flex items-center justify-between gap-2 p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 cursor-pointer">
+          <div class="flex items-center gap-2">
+            <input id="modal-recurring-toggle" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
+            <div>
+              <p class="text-xs font-bold text-slate-900">Repeat Mon–Fri Weekly Pass</p>
+              <p class="text-[11px] text-emerald-800">Lock your seat for 5 weekdays &amp; save 10%</p>
+            </div>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">10% OFF</span>
+        </label>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Payment Method</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-pay="UPI" class="pay-opt py-2 px-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-900 text-xs font-bold">UPI / GPay</button>
+            <button type="button" data-pay="RidePool Wallet" id="modal-wallet-opt" class="pay-opt py-2 px-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold">Wallet (₹500)</button>
+            <button type="button" data-pay="Cash" class="pay-opt py-2 px-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold">Cash</button>
+          </div>
+          <div class="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+            <span id="modal-payment-note">Instant UPI or wallet checkout</span>
+            <button type="button" id="modal-manage-payments" class="font-semibold text-emerald-700 hover:underline">Manage Wallet / UPI</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <div>
+            <p class="text-xs text-slate-500">Total Payable</p>
+            <p id="modal-total-fare" class="text-xl font-extrabold text-slate-900">₹0</p>
+          </div>
+          <button id="confirm-booking-btn" type="button" class="px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm shadow-sm transition-colors">
+            Confirm &amp; Get OTP
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Trip / SOS Modal -->
+  <div id="sos-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-rose-200 overflow-hidden">
+      <div class="px-5 py-4 bg-rose-600 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="shield-alert" class="w-5 h-5"></i>
+          <h3 class="text-base font-bold">Safety &amp; SOS Toolkit</h3>
+        </div>
+        <button id="close-sos-modal" type="button" class="p-1.5 rounded-lg hover:bg-rose-700 text-white">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-3.5 text-sm">
+        <p class="text-slate-600 text-xs leading-relaxed">
+          Every RidePool trip includes live GPS route monitoring, work-email verification, and instant emergency sharing.
+        </p>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+          <div>
+            <p class="font-semibold text-slate-900 text-xs">Share Live Trip Link</p>
+            <p class="text-[11px] text-slate-500">Send real-time route status to trusted contacts</p>
+          </div>
+          <button id="share-trip-btn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">
+            Copy Link
+          </button>
+        </div>
+        <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between">
+          <div>
+            <p class="font-semibold text-rose-900 text-xs">Emergency Alert (112)</p>
+            <p class="text-[11px] text-rose-700">Alerts RidePool 24/7 safety desk &amp; emergency contacts</p>
+          </div>
+          <button id="trigger-sos-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700">
+            Test SOS
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login & Register Modal -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center text-slate-950">
+            <i data-lucide="car-front" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold">RidePool Account</h3>
+            <p class="text-xs text-slate-400">Verified commuters &amp; instant cashless rides</p>
+          </div>
+        </div>
+        <button id="close-auth-modal" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Auth Tabs -->
+      <div class="px-5 pt-4">
+        <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <button type="button" id="auth-tab-login" class="py-2 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-xs transition-all">Login</button>
+          <button type="button" id="auth-tab-register" class="py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all">Register</button>
+        </div>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="p-5 space-y-3.5">
+        <div>
+          <label for="login-email" class="block text-xs font-semibold text-slate-700 mb-1">Email or Mobile Number</label>
+          <input id="login-email" type="text" required placeholder="you@company.com or +91 98765 43210" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div>
+          <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <input id="login-password" type="password" required placeholder="••••••••" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-500" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm shadow-sm transition-colors">
+          Sign In
+        </button>
+        <div class="pt-1 text-center">
+          <button type="button" id="demo-login-btn" class="text-xs font-semibold text-slate-600 hover:text-emerald-700 underline">
+            Quick Demo Login (Aarav Reddy)
+          </button>
+        </div>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" class="hidden p-5 space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="reg-name" class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+            <input id="reg-name" type="text" required placeholder="e.g. Priya Sharma" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="reg-phone" class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+            <input id="reg-phone" type="tel" required placeholder="+91 98765 43210" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+        <div>
+          <label for="reg-email" class="block text-xs font-semibold text-slate-700 mb-1">Email (Work Email for Verified Badge)</label>
+          <input id="reg-email" type="email" required placeholder="priya@company.com" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="reg-role" class="block text-xs font-semibold text-slate-700 mb-1">I plan to</label>
+            <select id="reg-role" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-emerald-500">
+              <option value="Both Rider &amp; Driver">Ride &amp; Drive</option>
+              <option value="Rider">Find Rides</option>
+              <option value="Driver">Offer Rides</option>
+            </select>
+          </div>
+          <div>
+            <label for="reg-password" class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+            <input id="reg-password" type="password" required minlength="4" placeholder="Create password" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+        <!-- Car Owner Vehicle Fields (shown when Role includes Driver) -->
+        <div id="reg-vehicle-section" class="rounded-xl bg-emerald-50/60 border border-emerald-200/80 p-3 space-y-2.5">
+          <p class="text-[11px] font-bold text-emerald-900 flex items-center gap-1.5">
+            <i data-lucide="car" class="w-3.5 h-3.5 text-emerald-700"></i>
+            <span>Car Owner Details (to offer seats &amp; invite riders)</span>
+          </p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="reg-car-model" class="block text-[11px] font-semibold text-slate-700 mb-0.5">Vehicle Model</label>
+              <input id="reg-car-model" type="text" placeholder="e.g. Hyundai Creta" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label for="reg-car-plate" class="block text-[11px] font-semibold text-slate-700 mb-0.5">Number Plate</label>
+              <input id="reg-car-plate" type="text" placeholder="e.g. TS 07 AB 1234" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs uppercase focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="reg-car-type" class="block text-[11px] font-semibold text-slate-700 mb-0.5">Vehicle Type</label>
+              <select id="reg-car-type" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
+                <option value="car">Car (Carpool)</option>
+                <option value="bike">Two-Wheeler (Bikepool)</option>
+              </select>
+            </div>
+            <div>
+              <label for="reg-car-seats" class="block text-[11px] font-semibold text-slate-700 mb-0.5">Default Seats</label>
+              <select id="reg-car-seats" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-emerald-500">
+                <option value="1">1 Seat</option>
+                <option value="2">2 Seats</option>
+                <option value="3" selected>3 Seats</option>
+                <option value="4">4 Seats</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pt-0.5">
+          <input id="reg-verify-work" type="checkbox" checked class="rounded text-emerald-600 focus:ring-emerald-500" />
+          <span>Verify my corporate email for Work Verified badge</span>
+        </label>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-sm transition-colors">
+          Create Free Account
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- My Profile Modal -->
+  <div id="profile-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <h3 class="text-base font-bold">My Profile</h3>
+        <button id="close-profile-modal" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="flex items-center gap-3.5">
+          <div id="prof-avatar" class="w-14 h-14 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-lg flex items-center justify-center shrink-0">G</div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h4 id="prof-name" class="text-base font-bold text-slate-900 truncate">Guest Commuter</h4>
+              <span id="prof-verified-pill" class="hidden text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">Work Verified</span>
+            </div>
+            <p id="prof-email" class="text-xs text-slate-500 truncate">Not signed in</p>
+            <p id="prof-role" class="text-xs font-medium text-slate-600 mt-0.5"></p>
+          </div>
+        </div>
+
+        <form id="profile-edit-form" class="space-y-3 border-t border-slate-100 pt-3.5">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="prof-edit-name" class="block text-xs font-semibold text-slate-700 mb-1">Display Name</label>
+              <input id="prof-edit-name" type="text" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label for="prof-edit-phone" class="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+              <input id="prof-edit-phone" type="text" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+          <div>
+            <label for="prof-edit-company" class="block text-xs font-semibold text-slate-700 mb-1">Company / Organization</label>
+            <input id="prof-edit-company" type="text" placeholder="e.g. Hanamkonda / Warangal" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div class="flex items-center gap-2 pt-1">
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors">Save Profile</button>
+            <button type="button" id="prof-open-payments" class="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-colors">Wallet &amp; UPI</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Payments & Wallet Screen Modal -->
+  <div id="payments-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2">
+          <i data-lucide="wallet" class="w-5 h-5 text-emerald-400"></i>
+          <div>
+            <h3 class="text-base font-bold">Payments &amp; Wallet</h3>
+            <p class="text-xs text-slate-400">Top up balance, manage UPI/cards &amp; view receipts</p>
+          </div>
+        </div>
+        <button id="close-payments-modal" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-5 overflow-y-auto custom-scroll">
+        <!-- Wallet Balance Card -->
+        <div class="rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white p-4 space-y-3.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-xs text-slate-400 font-medium">RidePool Wallet Balance</p>
+              <p id="payments-wallet-balance" class="text-3xl font-extrabold tracking-tight mt-0.5">₹500</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold">Zero Platform Fee</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-topup="200" class="topup-chip px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-emerald-500 hover:text-slate-950 text-xs font-bold transition-colors">+ ₹200</button>
+            <button type="button" data-topup="500" class="topup-chip px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-emerald-500 hover:text-slate-950 text-xs font-bold transition-colors">+ ₹500</button>
+            <button type="button" data-topup="1000" class="topup-chip px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-emerald-500 hover:text-slate-950 text-xs font-bold transition-colors">+ ₹1,000</button>
+            <div class="flex items-center gap-1.5 ml-auto">
+              <input id="custom-topup-input" type="number" min="50" max="10000" step="50" placeholder="₹ Amount" class="w-24 bg-slate-950/60 border border-slate-600 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400" />
+              <button type="button" id="custom-topup-btn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold">Add</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Saved Payment Methods -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Saved Payment Methods</h4>
+          </div>
+          <div id="saved-methods-list" class="space-y-2"></div>
+
+          <!-- Add New UPI / Card -->
+          <form id="add-payment-form" class="flex items-center gap-2 pt-1">
+            <select id="new-pay-type" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:border-emerald-500">
+              <option value="UPI">UPI ID</option>
+              <option value="Card">Card</option>
+            </select>
+            <input id="new-pay-label" type="text" required placeholder="e.g. name@okicici or Visa •••• 4242" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-emerald-500" />
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shrink-0">Save</button>
+          </form>
+        </div>
+
+        <!-- Recent Transactions -->
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Recent Transactions</h4>
+          <div id="transactions-list" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Invite Passenger Modal (Car Owner offers seat to a Rider Request) -->
+  <div id="invite-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold">Offer Your Seat to Passenger</h3>
+          <p class="text-xs text-slate-400">Confirm pickup time &amp; cost-sharing fare</p>
+        </div>
+        <button id="close-invite-modal" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="invite-passenger-form" class="p-5 space-y-3.5">
+        <div id="invite-rider-summary" class="bg-slate-50 rounded-xl p-3 border border-slate-200 text-xs space-y-1"></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="invite-car-model" class="block text-xs font-semibold text-slate-700 mb-1">Your Vehicle</label>
+            <input id="invite-car-model" type="text" required value="Hyundai Creta (White)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="invite-car-plate" class="block text-xs font-semibold text-slate-700 mb-1">Number Plate</label>
+            <input id="invite-car-plate" type="text" required value="TS 03 RP 2026" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium uppercase focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="invite-time" class="block text-xs font-semibold text-slate-700 mb-1">Pickup Time</label>
+            <input id="invite-time" type="time" required value="08:45" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="invite-fare" class="block text-xs font-semibold text-slate-700 mb-1">Fare / Seat (₹)</label>
+            <input id="invite-fare" type="number" min="20" max="2000" required value="75" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-emerald-700 focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm shadow-sm transition-colors">
+          Send Ride Offer &amp; Match
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- In-App Ride Chat Modal -->
+  <div id="chat-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full h-[82vh] max-h-[640px] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center shrink-0">
+            <i data-lucide="message-circle" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 id="chat-active-title" class="text-sm font-bold truncate">RidePool Messages</h3>
+            <p id="chat-active-sub" class="text-[11px] text-slate-400 truncate">Coordinate pickup points &amp; timing safely</p>
+          </div>
+        </div>
+        <button id="close-chat-modal" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-12">
+        <!-- Thread List -->
+        <aside class="sm:col-span-4 border-b sm:border-b-0 sm:border-r border-slate-200 bg-slate-50 overflow-y-auto custom-scroll max-h-36 sm:max-h-none">
+          <div id="chat-thread-list" class="divide-y divide-slate-200/70"></div>
+        </aside>
+
+        <!-- Active Conversation -->
+        <div class="sm:col-span-8 flex flex-col min-h-0 bg-white">
+          <div id="chat-messages-box" class="flex-1 overflow-y-auto custom-scroll p-4 space-y-2.5 bg-slate-50/40"></div>
+
+          <!-- Quick Replies -->
+          <div class="px-3 pt-2 pb-1.5 border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto custom-scroll bg-white">
+            <button type="button" data-quick="I'm near the pickup hub now." class="quick-reply-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-[11px] font-medium text-slate-700 transition-colors">At pickup hub</button>
+            <button type="button" data-quick="Running 5 mins behind, on my way!" class="quick-reply-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-[11px] font-medium text-slate-700 transition-colors">5 mins late</button>
+            <button type="button" data-quick="Can we confirm the exact landmark?" class="quick-reply-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-[11px] font-medium text-slate-700 transition-colors">Confirm landmark</button>
+            <button type="button" data-quick="Shared my live trip pin." class="quick-reply-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-[11px] font-medium text-slate-700 transition-colors">Share pin</button>
+          </div>
+
+          <!-- Message Input -->
+          <form id="chat-send-form" class="p-3 border-t border-slate-200 flex items-center gap-2 bg-white">
+            <input id="chat-input" type="text" required placeholder="Type a message to coordinate pickup..." class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:border-emerald-500" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs transition-colors flex items-center gap-1 shrink-0">
+              <i data-lucide="send" class="w-3.5 h-3.5"></i>
+              <span>Send</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Post a Ride Request Modal (Passengers publish demand to Find Riders) -->
+  <div id="post-request-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold">Post a Ride Request</h3>
+          <p class="text-xs text-slate-400">Let verified car owners heading your way invite you</p>
+        </div>
+        <button id="close-post-request-modal" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="post-request-form" class="p-5 space-y-3.5">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="req-from" class="block text-xs font-semibold text-slate-700 mb-1">Pickup Hub</label>
+            <select id="req-from" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500"></select>
+          </div>
+          <div>
+            <label for="req-to" class="block text-xs font-semibold text-slate-700 mb-1">Destination Hub</label>
+            <select id="req-to" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label for="req-time" class="block text-xs font-semibold text-slate-700 mb-1">Time</label>
+            <input id="req-time" type="time" value="09:00" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="req-seats" class="block text-xs font-semibold text-slate-700 mb-1">Seats</label>
+            <select id="req-seats" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium focus:outline-none focus:border-emerald-500">
+              <option value="1">1 Seat</option>
+              <option value="2">2 Seats</option>
+              <option value="3">3 Seats</option>
+            </select>
+          </div>
+          <div>
+            <label for="req-budget" class="block text-xs font-semibold text-slate-700 mb-1">Budget (₹)</label>
+            <input id="req-budget" type="number" min="25" max="2000" value="80" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-emerald-700 focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+        <div>
+          <label for="req-note" class="block text-xs font-semibold text-slate-700 mb-1">Pickup Landmark / Note</label>
+          <input id="req-note" type="text" placeholder="e.g. Near Metro Gate 2, 1 laptop bag" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-emerald-500" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm shadow-sm transition-colors">
+          Publish to Find Riders Board
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-xs font-medium">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toast-msg"></span>
+  </div>
+
+  <script>
+    // Verified Hanamkonda / Warangal Tri-City & Intercity Hub Coordinates
+    const HUBS = {
+      hanamkonda: { id: 'hanamkonda', scope: 'city', name: 'Hanamkonda (Chowrasta / Bus Station)', short: 'Hanamkonda', lat: 18.0061, lng: 79.5481 },
+      nitw: { id: 'nitw', scope: 'city', name: 'NIT Warangal (Main Gate)', short: 'NIT Warangal', lat: 17.9808, lng: 79.5328 },
+      kazipet: { id: 'kazipet', scope: 'city', name: 'Kazipet Junction (Railway Station)', short: 'Kazipet Jn', lat: 17.9742, lng: 79.5110 },
+      wglstn: { id: 'wglstn', scope: 'city', name: 'Warangal Railway Station', short: 'Warangal Stn', lat: 17.9733, lng: 79.6075 },
+      warangalcity: { id: 'warangalcity', scope: 'city', name: 'Warangal City Center', short: 'Warangal City', lat: 17.9689, lng: 79.5941 },
+      hanamkonda_ic: { id: 'hanamkonda_ic', scope: 'intercity', name: 'Hanamkonda / Warangal (NH-163)', short: 'Hanamkonda', lat: 18.0061, lng: 79.5481 },
+      hyd: { id: 'hyd', scope: 'intercity', name: 'Hyderabad (Uppal / HITEC City)', short: 'Hyderabad', lat: 17.3850, lng: 78.4867 },
+      rgia_ic: { id: 'rgia_ic', scope: 'intercity', name: 'Hyderabad Airport (RGIA Shamshabad)', short: 'RGIA Airport', lat: 17.2400, lng: 78.4281 },
+      khammam: { id: 'khammam', scope: 'intercity', name: 'Khammam (NH-563)', short: 'Khammam', lat: 17.2500, lng: 80.1500 },
+      bengaluru: { id: 'bengaluru', scope: 'intercity', name: 'Bengaluru (Hebbal)', short: 'Bengaluru', lat: 12.9716, lng: 77.5946 },
+      tirupati: { id: 'tirupati', scope: 'intercity', name: 'Tirupati (Alipiri)', short: 'Tirupati', lat: 13.6355, lng: 79.4236 }
+    };
+
+    const INITIAL_RIDES = [
+      {
+        id: 'r-101',
+        scope: 'city',
+        driver: 'Ananya Reddy',
+        initials: 'AR',
+        color: 'bg-emerald-600',
+        company: 'Kakatiya University Staff',
+        verifiedWork: true,
+        womenOnly: true,
+        instantBook: true,
+        rating: 4.9,
+        trips: 118,
+        vehicleType: 'car',
+        vehicleModel: 'Tata Nexon EV (Teal)',
+        plate: 'TS 03 EV 4821',
+        from: 'hanamkonda',
+        to: 'nitw',
+        time: '08:45',
+        seatsTotal: 3,
+        seatsLeft: 2,
+        price: 35,
+        ac: true
+      },
+      {
+        id: 'r-102',
+        scope: 'city',
+        driver: 'Karthik Rao',
+        initials: 'KR',
+        color: 'bg-sky-600',
+        company: 'NIT Warangal Faculty',
+        verifiedWork: true,
+        womenOnly: false,
+        instantBook: true,
+        rating: 4.8,
+        trips: 164,
+        vehicleType: 'car',
+        vehicleModel: 'Honda City (Silver)',
+        plate: 'TS 03 GM 1904',
+        from: 'hanamkonda',
+        to: 'kazipet',
+        time: '09:00',
+        seatsTotal: 3,
+        seatsLeft: 3,
+        price: 40,
+        ac: true
+      },
+      {
+        id: 'r-103',
+        scope: 'city',
+        driver: 'Vikram Goud',
+        initials: 'VG',
+        color: 'bg-indigo-600',
+        company: 'MGM Hospital Warangal',
+        verifiedWork: true,
+        womenOnly: false,
+        instantBook: true,
+        rating: 4.7,
+        trips: 89,
+        vehicleType: 'car',
+        vehicleModel: 'Hyundai i20 (White)',
+        plate: 'TS 03 HF 7732',
+        from: 'hanamkonda',
+        to: 'wglstn',
+        time: '09:15',
+        seatsTotal: 3,
+        seatsLeft: 2,
+        price: 45,
+        ac: true
+      },
+      {
+        id: 'r-104',
+        scope: 'city',
+        driver: 'Sneha Kulkarni',
+        initials: 'SK',
+        color: 'bg-rose-600',
+        company: 'Subedari Tech Park',
+        verifiedWork: true,
+        womenOnly: true,
+        instantBook: true,
+        rating: 5.0,
+        trips: 64,
+        vehicleType: 'car',
+        vehicleModel: 'Maruti Baleno (Blue)',
+        plate: 'TG 24 EX 5510',
+        from: 'kazipet',
+        to: 'warangalcity',
+        time: '08:30',
+        seatsTotal: 3,
+        seatsLeft: 2,
+        price: 50,
+        ac: true
+      },
+      {
+        id: 'r-105',
+        scope: 'city',
+        driver: 'Rohan Varma',
+        initials: 'RV',
+        color: 'bg-amber-600',
+        company: 'NIT Warangal M.Tech',
+        verifiedWork: true,
+        womenOnly: false,
+        instantBook: true,
+        rating: 4.6,
+        trips: 92,
+        vehicleType: 'bike',
+        vehicleModel: 'Royal Enfield Hunter 350',
+        plate: 'TS 03 JK 3309',
+        from: 'hanamkonda',
+        to: 'nitw',
+        time: '09:10',
+        seatsTotal: 1,
+        seatsLeft: 1,
+        price: 25,
+        ac: false
+      },
+      {
+        id: 'r-106',
+        scope: 'city',
+        driver: 'Siddharth Menon',
+        initials: 'SM',
+        color: 'bg-teal-600',
+        company: 'Kazipet Railway Colony',
+        verifiedWork: false,
+        womenOnly: false,
+        instantBook: true,
+        rating: 4.5,
+        trips: 41,
+        vehicleType: 'bike',
+        vehicleModel: 'Suzuki Access 125',
+        plate: 'TS 03 DX 8821',
+        from: 'kazipet',
+        to: 'hanamkonda',
+        time: '09:20',
+        seatsTotal: 1,
+        seatsLeft: 1,
+        price: 25,
+        ac: false
+      },
+      {
+        id: 'ic-201',
+        scope: 'intercity',
+        driver: 'Rajeshwari Naidu',
+        initials: 'RN',
+        color: 'bg-emerald-700',
+        company: 'Verified Highway Driver',
+        verifiedWork: true,
+        womenOnly: false,
+        instantBook: true,
+        rating: 4.9,
+        trips: 78,
+        vehicleType: 'car',
+        vehicleModel: 'Toyota Innova Crysta',
+        plate: 'TS 03 EX 9102',
+        from: 'hanamkonda_ic',
+        to: 'hyd',
+        date: 'Today',
+        time: '07:00',
+        seatsTotal: 4,
+        seatsLeft: 3,
+        price: 290,
+        luggage: '1 cabin bag',
+        ac: true
+      },
+      {
+        id: 'ic-202',
+        scope: 'intercity',
+        driver: 'Arjun Krishna',
+        initials: 'AK',
+        color: 'bg-indigo-700',
+        company: 'Microsoft IDC (Commutes Weekly)',
+        verifiedWork: true,
+        womenOnly: false,
+        instantBook: true,
+        rating: 4.8,
+        trips: 64,
+        vehicleType: 'car',
+        vehicleModel: 'Mahindra XUV700 (Midnight)',
+        plate: 'TS 03 HW 4401',
+        from: 'hanamkonda_ic',
+        to: 'rgia_ic',
+        date: 'Tomorrow',
+        time: '05:30',
+        seatsTotal: 3,
+        seatsLeft: 2,
+        price: 450,
+        luggage: '1 large suitcase',
+        ac: true
+      },
+      {
+        id: 'ic-203',
+        scope: 'intercity',
+        driver: 'Divya Reddy',
+        initials: 'DR',
+        color: 'bg-rose-700',
+        company: 'Infosys Hyderabad',
+        verifiedWork: true,
+        womenOnly: true,
+        instantBook: true,
+        rating: 5.0,
+        trips: 42,
+        vehicleType: 'car',
+        vehicleModel: 'Honda Elevate (White)',
+        plate: 'TG 24 JK 2218',
+        from: 'hyd',
+        to: 'hanamkonda_ic',
+        date: 'Today',
+        time: '17:30',
+        seatsTotal: 3,
+        seatsLeft: 2,
+        price: 280,
+        luggage: '1 cabin bag',
+        ac: true
+      },
+      {
+        id: 'ic-204',
+        scope: 'intercity',
+        driver: 'Srinivas Rao',
+        initials: 'SR',
+        color: 'bg-amber-700',
+        company: 'Kakatiya Medical College',
+        verifiedWork: true,
+        womenOnly: false,
+        instantBook: true,
+        rating: 4.7,
+        trips: 51,
+        vehicleType: 'car',
+        vehicleModel: 'Maruti Ertiga (Silver)',
+        plate: 'TS 03 CD 6715',
+        from: 'hanamkonda_ic',
+        to: 'khammam',
+        date: 'Tomorrow',
+        time: '08:00',
+        seatsTotal: 4,
+        seatsLeft: 3,
+        price: 220,
+        luggage: '1 cabin bag',
+        ac: true
+      },
+      {
+        id: 'ic-205',
+        scope: 'intercity',
+        driver: 'Nikhil Varma',
+        initials: 'NV',
+        color: 'bg-sky-700',
+        company: 'NIT Warangal Alumni',
+        verifiedWork: true,
+        womenOnly: false,
+        instantBook: true,
+        rating: 4.8,
+        trips: 37,
+        vehicleType: 'car',
+        vehicleModel: 'Hyundai Creta (Grey)',
+        plate: 'TS 03 MV 8842',
+        from: 'hanamkonda_ic',
+        to: 'bengaluru',
+        date: 'This Weekend',
+        time: '05:00',
+        seatsTotal: 3,
+        seatsLeft: 2,
+        price: 1150,
+        luggage: '1 large suitcase',
+        ac: true
+      },
+      {
+        id: 'ic-206',
+        scope: 'intercity',
+        driver: 'Kavitha Reddy',
+        initials: 'KR',
+        color: 'bg-teal-700',
+        company: 'Verified Commuter',
+        verifiedWork: true,
+        womenOnly: true,
+        instantBook: false,
+        rating: 4.9,
+        trips: 29,
+        vehicleType: 'car',
+        vehicleModel: 'Tata Punch EV (White)',
+        plate: 'TS 03 EV 1189',
+        from: 'hanamkonda_ic',
+        to: 'tirupati',
+        date: 'This Weekend',
+        time: '05:30',
+        seatsTotal: 3,
+        seatsLeft: 2,
+        price: 1050,
+        luggage: '1 large suitcase',
+        ac: true
+      }
+    ];
+
+    // Passenger Ride Requests (for Car Owners searching for riders going their way)
+    const INITIAL_RIDER_REQUESTS = [
+      { id: 'rq-301', scope: 'city', name: 'Neha Agarwal', initials: 'NA', color: 'bg-pink-600', company: 'NIT Warangal', verifiedWork: true, womenRider: true, rating: 4.9, from: 'hanamkonda', to: 'nitw', date: 'Today', time: '08:45', seatsNeeded: 1, budgetPerSeat: 35, note: 'Pickup near Hanamkonda Chowrasta', invited: false },
+      { id: 'rq-302', scope: 'city', name: 'Rahul Verma', initials: 'RV', color: 'bg-sky-600', company: 'Kakatiya University', verifiedWork: true, womenRider: false, rating: 4.8, from: 'hanamkonda', to: 'kazipet', date: 'Today', time: '09:15', seatsNeeded: 2, budgetPerSeat: 40, note: 'Catching 10:05 AM train at Kazipet Jn', invited: false },
+      { id: 'rq-303', scope: 'city', name: 'Swathi Reddy', initials: 'SR', color: 'bg-emerald-600', company: 'MGM Hospital', verifiedWork: true, womenRider: true, rating: 5.0, from: 'kazipet', to: 'wglstn', date: 'Today', time: '14:30', seatsNeeded: 1, budgetPerSeat: 50, note: '1 cabin bag, near Kazipet main road', invited: false },
+      { id: 'rq-304', scope: 'city', name: 'Kiran Kumar', initials: 'KK', color: 'bg-amber-600', company: 'Subedari Office', verifiedWork: false, womenRider: false, rating: 4.7, from: 'warangalcity', to: 'hanamkonda', date: 'Today', time: '09:00', seatsNeeded: 1, budgetPerSeat: 40, note: 'Daily weekday commute', invited: false },
+      { id: 'rq-401', scope: 'intercity', name: 'Harsha Vardhan', initials: 'HV', color: 'bg-indigo-600', company: 'TCS Hyderabad', verifiedWork: true, womenRider: false, rating: 4.9, from: 'hanamkonda_ic', to: 'hyd', date: 'Today', time: '17:00', seatsNeeded: 2, budgetPerSeat: 300, note: 'Pickup near Hunter Road / Kazipet', invited: false },
+      { id: 'rq-402', scope: 'intercity', name: 'Pooja Deshpande', initials: 'PD', color: 'bg-rose-600', company: 'NIT Warangal', verifiedWork: true, womenRider: true, rating: 4.8, from: 'hanamkonda_ic', to: 'rgia_ic', date: 'Tomorrow', time: '06:00', seatsNeeded: 1, budgetPerSeat: 450, note: '1 trolley bag for morning flight', invited: false },
+      { id: 'rq-403', scope: 'intercity', name: 'Aditya Kulkarni', initials: 'AK', color: 'bg-teal-600', company: 'IT Park Warangal', verifiedWork: true, womenRider: false, rating: 4.8, from: 'hanamkonda_ic', to: 'khammam', date: 'This Weekend', time: '08:30', seatsNeeded: 2, budgetPerSeat: 220, note: 'Sharing NH-563 fuel cost', invited: false },
+      { id: 'rq-404', scope: 'intercity', name: 'Lakshmi Narayana', initials: 'LN', color: 'bg-cyan-700', company: 'Tech Mahindra', verifiedWork: true, womenRider: false, rating: 4.9, from: 'hanamkonda_ic', to: 'tirupati', date: 'This Weekend', time: '05:30', seatsNeeded: 2, budgetPerSeat: 1000, note: 'Weekend family visit, 2 seats', invited: false }
+    ];
+
+    // App State
+    const state = {
+      activeTab: 'find',
+      tripScope: 'city',
+      offerScope: 'city',
+      riderScope: 'city',
+      rides: JSON.parse(JSON.stringify(INITIAL_RIDES)),
+      riderRequests: JSON.parse(JSON.stringify(INITIAL_RIDER_REQUESTS)),
+      matchedRiders: [],
+      inviteModalReqId: null,
+      activeChatId: null,
+      chats: {
+        'ride-r-101': {
+          id: 'ride-r-101',
+          name: 'Ananya Reddy',
+          roleLabel: 'Driver • Tata Nexon EV',
+          route: 'Hanamkonda → NIT Warangal',
+          unread: 1,
+          messages: [
+            { sender: 'them', text: 'Hi! I leave Hanamkonda Chowrasta at 8:45 AM sharp toward NIT Warangal. Let me know if you need a seat.', time: '08:10 AM' }
+          ]
+        }
+      },
+      riderFilters: {
+        from: 'all',
+        to: 'all',
+        verifiedOnly: false,
+        womenOnly: false
+      },
+      bookings: [],
+      offeredRides: [],
+      selectedRideId: null,
+      bookingModalRideId: null,
+      selectedPayment: 'UPI',
+      user: null,
+      walletBalance: 500,
+      paymentMethods: [
+        { id: 'pm-1', type: 'UPI', label: 'aarav.reddy@okhdfcbank', isDefault: true },
+        { id: 'pm-2', type: 'Card', label: 'HDFC RuPay •••• 8412', isDefault: false }
+      ],
+      transactions: [
+        { id: 'tx-init', title: 'Welcome Bonus Credit', method: 'RidePool Wallet', amount: 500, type: 'credit', time: 'Today' }
+      ],
+      filters: {
+        pickup: 'all',
+        dropoff: 'all',
+        date: 'all',
+        seats: 1,
+        vehicle: 'all',
+        sort: 'price',
+        verifiedOnly: false,
+        womenOnly: false,
+        instantOnly: false,
+        quietOnly: false
+      }
+    };
+
+    // Road Distance Estimator (Haversine * 1.32 road winding factor)
+    function estimateRoadKm(fromId, toId) {
+      const a = HUBS[fromId];
+      const b = HUBS[toId];
+      if (!a || !b || fromId === toId) return 0;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const R = 6371;
+      const dLat = toRad(b.lat - a.lat);
+      const dLng = toRad(b.lng - a.lng);
+      const h =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+      const straightKm = 2 * R * Math.asin(Math.sqrt(h));
+      return Math.max(3, Math.round(straightKm * 1.32));
+    }
+
+    function estimateSoloCabFare(km) {
+      if (km > 60) return Math.round(km * 14);
+      return Math.max(95, Math.round(km * 18));
+    }
+
+    function formatTripDuration(km, isIntercity) {
+      if (isIntercity) {
+        const totalMins = Math.max(60, Math.round((km / 68) * 60));
+        const hrs = Math.floor(totalMins / 60);
+        const mins = totalMins % 60;
+        return mins > 0 ? `~${hrs}h ${mins}m` : `~${hrs}h`;
+      }
+      const mins = Math.max(12, Math.round(km * 2.4));
+      return `~${mins} min`;
+    }
+
+    function formatTime12h(hhmm) {
+      const [hStr, mStr] = hhmm.split(':');
+      let h = parseInt(hStr, 10);
+      const suffix = h >= 12 ? 'PM' : 'AM';
+      h = h % 12 || 12;
+      return `${h}:${mStr} ${suffix}`;
+    }
+
+    // Toast Helper
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 3400);
+    }
+
+    // Leaflet Map Initialization
+    let map = null;
+    let routeLayer = null;
+    let hubMarkersLayer = null;
+
+    function initMap() {
+      map = L.map('map', { zoomControl: true }).setView([17.985, 79.555], 13);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 18
+      }).addTo(map);
+      hubMarkersLayer = L.layerGroup().addTo(map);
+      routeLayer = L.layerGroup().addTo(map);
+      renderHubMarkers();
+    }
+
+    function renderHubMarkers() {
+      hubMarkersLayer.clearLayers();
+      Object.values(HUBS).filter((h) => h.scope === state.tripScope).forEach((hub) => {
+        const marker = L.circleMarker([hub.lat, hub.lng], {
+          radius: 7,
+          fillColor: '#0f172a',
+          color: '#ffffff',
+          weight: 2,
+          fillOpacity: 0.9
+        }).bindPopup(`<div class="text-xs font-semibold text-slate-900">${hub.name}</div>`);
+        marker.addTo(hubMarkersLayer);
+      });
+    }
+
+    function drawRideOnMap(ride) {
+      routeLayer.clearLayers();
+      if (!ride) {
+        const isIC = state.tripScope === 'intercity';
+        document.getElementById('map-route-title').textContent = isIC ? 'South & West India Intercity Network' : 'Hanamkonda–Warangal Carpool Network';
+        document.getElementById('map-distance-badge').textContent = 'Select a ride to preview route';
+        document.getElementById('selected-ride-bar').classList.add('hidden');
+        map.setView(isIC ? [16.8, 79.2] : [17.985, 79.555], isIC ? 6 : 13);
+        return;
+      }
+
+      const fromHub = HUBS[ride.from];
+      const toHub = HUBS[ride.to];
+      const isIC = (ride.scope || 'city') === 'intercity';
+      const km = estimateRoadKm(ride.from, ride.to);
+      const durationLabel = formatTripDuration(km, isIC);
+
+      // Curved mid-point scaled to route length
+      const latDiff = Math.abs(fromHub.lat - toHub.lat);
+      const lngDiff = Math.abs(fromHub.lng - toHub.lng);
+      const arcScale = Math.max(0.008, Math.hypot(latDiff, lngDiff) * 0.12);
+      const midLat = (fromHub.lat + toHub.lat) / 2 + arcScale;
+      const midLng = (fromHub.lng + toHub.lng) / 2 - arcScale * 0.6;
+
+      const line = L.polyline(
+        [
+          [fromHub.lat, fromHub.lng],
+          [midLat, midLng],
+          [toHub.lat, toHub.lng]
+        ],
+        {
+          color: '#10b981',
+          weight: 5,
+          opacity: 0.9,
+          dashArray: '10, 6'
+        }
+      ).addTo(routeLayer);
+
+      const startPin = L.circleMarker([fromHub.lat, fromHub.lng], {
+        radius: 10,
+        fillColor: '#10b981',
+        color: '#ffffff',
+        weight: 3,
+        fillOpacity: 1
+      })
+        .bindPopup(`<div class="text-xs"><strong>Pickup:</strong> ${fromHub.name}<br/>Departs ${formatTime12h(ride.time)}</div>`)
+        .addTo(routeLayer);
+
+      const endPin = L.circleMarker([toHub.lat, toHub.lng], {
+        radius: 10,
+        fillColor: '#0f172a',
+        color: '#ffffff',
+        weight: 3,
+        fillOpacity: 1
+      })
+        .bindPopup(`<div class="text-xs"><strong>Dropoff:</strong> ${toHub.name}</div>`)
+        .addTo(routeLayer);
+
+      map.fitBounds(line.getBounds(), { padding: [55, 55] });
+      startPin.openPopup();
+
+      document.getElementById('map-route-title').textContent = `${fromHub.short} → ${toHub.short}${isIC && ride.date ? ` (${ride.date})` : ''}`;
+      document.getElementById('map-distance-badge').textContent = `~${km} km • ${durationLabel}`;
+
+      // Update Selected Ride Bottom Bar
+      const soloFare = estimateSoloCabFare(km);
+      const totalFare = ride.price * state.filters.seats;
+      const saved = Math.max(0, soloFare - totalFare);
+
+      const bar = document.getElementById('selected-ride-bar');
+      bar.classList.remove('hidden');
+      const avatar = document.getElementById('sel-avatar');
+      avatar.className = `w-11 h-11 rounded-full ${ride.color} text-white font-bold flex items-center justify-center text-sm shrink-0`;
+      avatar.textContent = ride.initials;
+      document.getElementById('sel-driver').textContent = ride.driver;
+      document.getElementById('sel-rating').textContent = `★ ${ride.rating.toFixed(1)}`;
+      document.getElementById('sel-meta').textContent = `${ride.vehicleModel} • ${ride.seatsLeft} seat${ride.seatsLeft === 1 ? '' : 's'} left • Departs ${formatTime12h(ride.time)}`;
+      document.getElementById('sel-price').textContent = `₹${totalFare}`;
+      document.getElementById('sel-savings').textContent = saved > 0 ? `Save ₹${saved} vs ~₹${soloFare} solo cab` : `₹${ride.price} / seat`;
+
+      const bookBtn = document.getElementById('sel-book-btn');
+      if (ride.seatsLeft < state.filters.seats) {
+        bookBtn.disabled = true;
+        bookBtn.textContent = 'Full';
+        bookBtn.className = 'px-5 py-2.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm cursor-not-allowed';
+      } else {
+        bookBtn.disabled = false;
+        bookBtn.textContent = ride.instantBook ? 'Book Seat' : 'Request Seat';
+        bookBtn.className = 'px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm shadow-sm transition-colors';
+      }
+    }
+
+    // Populate Dropdowns for Search & Offer scopes
+    function populateSearchHubs() {
+      const searchPickup = document.getElementById('search-pickup');
+      const searchDropoff = document.getElementById('search-dropoff');
+      const isIC = state.tripScope === 'intercity';
+      const hubList = Object.values(HUBS).filter((h) => h.scope === state.tripScope);
+      searchPickup.innerHTML = `<option value="all">${isIC ? 'Any Departure City' : 'Any Pickup Hub (Hanamkonda / Warangal)'}</option>` + hubList.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
+      searchDropoff.innerHTML = `<option value="all">${isIC ? 'Any Destination City' : 'Any Dropoff Hub'}</option>` + hubList.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
+      document.getElementById('intercity-date-row').classList.toggle('hidden', !isIC);
+    }
+
+    function populateOfferHubs() {
+      const offerPickup = document.getElementById('offer-pickup');
+      const offerDropoff = document.getElementById('offer-dropoff');
+      const isIC = state.offerScope === 'intercity';
+      const hubList = Object.values(HUBS).filter((h) => h.scope === state.offerScope);
+      offerPickup.innerHTML = hubList.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
+      offerDropoff.innerHTML = hubList.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
+      offerPickup.value = isIC ? 'hanamkonda_ic' : 'hanamkonda';
+      offerDropoff.value = isIC ? 'hyd' : 'nitw';
+      document.getElementById('offer-intercity-fields').classList.toggle('hidden', !isIC);
+      if (isIC) {
+        document.getElementById('offer-vehicle-type').value = 'car';
+        document.getElementById('offer-time').value = '06:30';
+      } else {
+        document.getElementById('offer-time').value = '09:15';
+      }
+      const mid = updateSuggestedOfferFare();
+      document.getElementById('offer-price').value = String(mid);
+    }
+
+    function populateHubSelects() {
+      populateSearchHubs();
+      populateOfferHubs();
+    }
+
+    function updateSuggestedOfferFare() {
+      const from = document.getElementById('offer-pickup').value;
+      const to = document.getElementById('offer-dropoff').value;
+      const type = document.getElementById('offer-vehicle-type').value;
+      const km = estimateRoadKm(from, to);
+      if (km === 0) {
+        document.getElementById('suggested-fare-text').textContent = 'Choose two different hubs';
+        return 60;
+      }
+      const isIC = state.offerScope === 'intercity' || km > 60;
+      const perKm = isIC ? 2.1 : type === 'bike' ? 3.5 : km > 20 ? 5.5 : 6.5;
+      const spread = isIC ? 0.35 : 1;
+      const step = isIC ? 25 : 5;
+      const low = Math.max(25, Math.round((km * (perKm - spread)) / step) * step);
+      const high = Math.max(low + step, Math.round((km * (perKm + spread)) / step) * step);
+      const mid = Math.round(((low + high) / 2) / 5) * 5;
+      document.getElementById('suggested-fare-text').textContent = `₹${low}–₹${high} / seat (~${km} km)`;
+      document.getElementById('apply-suggested-fare').dataset.suggested = String(mid);
+      return mid;
+    }
+
+    // Filter & Render Rides
+    function getFilteredRides() {
+      const f = state.filters;
+      let list = state.rides.filter((r) => {
+        if ((r.scope || 'city') !== state.tripScope) return false;
+        if (r.seatsLeft < f.seats) return false;
+        if (f.pickup !== 'all' && r.from !== f.pickup) return false;
+        if (f.dropoff !== 'all' && r.to !== f.dropoff) return false;
+        if (state.tripScope === 'intercity' && f.date !== 'all' && r.date !== f.date) return false;
+        if (f.vehicle !== 'all' && r.vehicleType !== f.vehicle) return false;
+        if (f.verifiedOnly && !r.verifiedWork) return false;
+        if (f.womenOnly && !r.womenOnly) return false;
+        if (f.instantOnly && !r.instantBook) return false;
+        if (f.quietOnly && !r.quietRide) return false;
+        return true;
+      });
+
+      if (f.sort === 'price') list.sort((a, b) => a.price - b.price);
+      else if (f.sort === 'time') list.sort((a, b) => a.time.localeCompare(b.time));
+      else if (f.sort === 'rating') list.sort((a, b) => b.rating - a.rating);
+      return list;
+    }
+
+    function renderRidesList() {
+      const container = document.getElementById('rides-list');
+      const filtered = getFilteredRides();
+      document.getElementById('results-count').textContent = `${filtered.length} Matching Ride${filtered.length === 1 ? '' : 's'}`;
+
+      const f = state.filters;
+      if (f.pickup !== 'all' && f.dropoff !== 'all' && f.pickup !== f.dropoff) {
+        const km = estimateRoadKm(f.pickup, f.dropoff);
+        document.getElementById('route-estimate-pill').textContent = `~${km} km • Solo cab ~₹${estimateSoloCabFare(km)}`;
+      } else {
+        document.getElementById('route-estimate-pill').textContent = '';
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center space-y-2">
+            <p class="text-sm font-bold text-slate-800">No exact carpools match your filters</p>
+            <p class="text-xs text-slate-500">Try clearing a filter or publishing your own ride for this corridor.</p>
+            <button type="button" id="empty-reset-btn" class="mt-1 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">Reset Filters</button>
+          </div>
+        `;
+        const resetBtn = document.getElementById('empty-reset-btn');
+        if (resetBtn) resetBtn.addEventListener('click', resetAllFilters);
+        return;
+      }
+
+      container.innerHTML = filtered
+        .map((r) => {
+          const isSelected = state.selectedRideId === r.id;
+          const km = estimateRoadKm(r.from, r.to);
+          const soloCab = estimateSoloCabFare(km);
+          const totalFare = r.price * state.filters.seats;
+          const savePct = Math.max(0, Math.round(((soloCab - totalFare) / soloCab) * 100));
+
+          return `
+            <article data-ride-id="${r.id}" class="ride-card cursor-pointer bg-white rounded-2xl p-4 border-2 transition-all ${
+              isSelected ? 'border-emerald-500 shadow-md ring-2 ring-emerald-100' : 'border-slate-200/80 hover:border-slate-300 shadow-xs'
+            }">
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-10 h-10 rounded-full ${r.color} text-white font-bold text-sm flex items-center justify-center shrink-0">${r.initials}</div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <h3 class="text-sm font-bold text-slate-900 truncate">${r.driver}</h3>
+                      <span class="text-[11px] font-semibold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md">★ ${r.rating.toFixed(1)}</span>
+                      ${r.verifiedWork ? `<span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">Work Verified</span>` : ''}
+                      ${r.womenOnly ? `<span class="text-[10px] font-semibold text-pink-700 bg-pink-50 px-1.5 py-0.5 rounded-md">Women Only</span>` : ''}
+                    </div>
+                    <p class="text-xs text-slate-500 truncate mt-0.5">${r.company} • ${r.vehicleModel}</p>
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  <p class="text-base font-extrabold text-slate-900">₹${totalFare}</p>
+                  <p class="text-[10px] font-semibold text-emerald-700">${savePct > 10 ? `${savePct}% off cab` : `₹${r.price}/seat`}</p>
+                </div>
+              </div>
+
+              <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-1.5 text-slate-700 font-semibold min-w-0">
+                  <span class="truncate">${HUBS[r.from].short}</span>
+                  <span class="text-emerald-500">→</span>
+                  <span class="truncate">${HUBS[r.to].short}</span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 text-slate-500">
+                  <span class="font-semibold text-slate-800">${formatTime12h(r.time)}</span>
+                  <span>•</span>
+                  <span class="${r.seatsLeft === 1 ? 'text-amber-600 font-bold' : 'text-slate-600 font-medium'}">${r.seatsLeft} seat${r.seatsLeft === 1 ? '' : 's'} left</span>
+                </div>
+              </div>
+
+              <div class="mt-2.5 flex items-center justify-between gap-2">
+                <div class="flex items-center flex-wrap gap-1.5 text-[11px] text-slate-500">
+                  <span class="px-2 py-0.5 rounded-md bg-slate-100 font-medium text-slate-700">${(r.scope || 'city') === 'intercity' ? `Intercity • ${r.date || 'Today'}` : r.vehicleType === 'bike' ? 'Bikepool' : 'Carpool'}</span>
+                  <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-semibold">${r.onTimePct || 98}% On-Time</span>
+                  ${r.quietRide ? `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">Quiet Ride</span>` : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">Music OK</span>`}
+                  ${r.recurring ? `<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-semibold">Mon–Fri</span>` : ''}
+                  ${r.luggage ? `<span class="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 font-medium">${r.luggage}</span>` : ''}
+                </div>
+                <button type="button" data-book-id="${r.id}" class="quick-book-btn px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-emerald-500 hover:text-slate-950 text-white text-xs font-bold transition-colors">
+                  Book Now
+                </button>
+              </div>
+            </article>
+          `;
+        })
+        .join('');
+
+      container.querySelectorAll('.ride-card').forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.quick-book-btn')) return;
+          const id = card.dataset.rideId;
+          selectRide(id);
+        });
+      });
+
+      container.querySelectorAll('.quick-book-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.bookId;
+          selectRide(id);
+          openBookingModal(id);
+        });
+      });
+    }
+
+    function selectRide(id) {
+      state.selectedRideId = id;
+      const ride = state.rides.find((r) => r.id === id) || null;
+      renderRidesList();
+      drawRideOnMap(ride);
+    }
+
+    // Booking Modal Flow
+    function openBookingModal(rideId) {
+      const ride = state.rides.find((r) => r.id === rideId);
+      if (!ride || ride.seatsLeft < state.filters.seats) {
+        showToast('Not enough seats left on this ride.');
+        return;
+      }
+      state.bookingModalRideId = rideId;
+      const km = estimateRoadKm(ride.from, ride.to);
+      const total = ride.price * state.filters.seats;
+      const solo = estimateSoloCabFare(km);
+      const saved = Math.max(0, solo - total);
+
+      document.getElementById('modal-ride-summary').innerHTML = `
+        <div class="flex justify-between"><span class="text-slate-500">Route</span><span class="font-bold text-slate-900">${HUBS[ride.from].short} → ${HUBS[ride.to].short}</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Driver</span><span class="font-semibold text-slate-800">${ride.driver} (★ ${ride.rating.toFixed(1)})</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Vehicle</span><span class="font-medium text-slate-700">${ride.vehicleModel} • ${ride.plate}</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Departure &amp; Seats</span><span class="font-semibold text-slate-800">${formatTime12h(ride.time)} • ${state.filters.seats} seat(s)</span></div>
+        <div class="flex justify-between text-emerald-700 font-semibold pt-1 border-t border-slate-200"><span>Estimated Savings</span><span>₹${saved} saved vs solo cab</span></div>
+      `;
+      const recToggle = document.getElementById('modal-recurring-toggle');
+      recToggle.checked = false;
+      document.getElementById('modal-total-fare').textContent = `₹${total}`;
+      recToggle.onchange = () => {
+        const finalAmt = recToggle.checked ? Math.round(total * 5 * 0.9) : total;
+        document.getElementById('modal-total-fare').textContent = recToggle.checked ? `₹${finalAmt} (5 days)` : `₹${total}`;
+      };
+      document.getElementById('booking-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeBookingModal() {
+      document.getElementById('booking-modal').classList.add('hidden');
+      state.bookingModalRideId = null;
+    }
+
+    function confirmBooking() {
+      const ride = state.rides.find((r) => r.id === state.bookingModalRideId);
+      if (!ride) return;
+      const seats = state.filters.seats;
+      if (ride.seatsLeft < seats) {
+        showToast('Seats no longer available.');
+        closeBookingModal();
+        return;
+      }
+      const km = estimateRoadKm(ride.from, ride.to);
+      const isWeekly = document.getElementById('modal-recurring-toggle').checked;
+      const totalFare = isWeekly ? Math.round(ride.price * seats * 5 * 0.9) : ride.price * seats;
+      if (state.selectedPayment === 'RidePool Wallet' && state.walletBalance < totalFare) {
+        showToast(`Insufficient wallet balance (₹${state.walletBalance}). Please add ₹${totalFare - state.walletBalance} or pick UPI/Cash.`);
+        openPaymentsModal();
+        return;
+      }
+      ride.seatsLeft -= seats;
+      if (state.selectedPayment === 'RidePool Wallet') {
+        state.walletBalance -= totalFare;
+      }
+      state.transactions.unshift({
+        id: 'tx-' + Date.now(),
+        title: `Carpool: ${HUBS[ride.from].short} → ${HUBS[ride.to].short}`,
+        method: state.selectedPayment,
+        amount: totalFare,
+        type: 'debit',
+        time: 'Just now'
+      });
+      const savedRupees = Math.max(0, estimateSoloCabFare(km) - totalFare);
+      const co2Saved = Number((km * 0.12 * seats).toFixed(1));
+      const otp = Math.floor(1000 + Math.random() * 9000);
+
+      state.bookings.unshift({
+        bookingId: 'bk-' + Date.now(),
+        rideId: ride.id,
+        driver: ride.driver,
+        vehicleModel: ride.vehicleModel,
+        plate: ride.plate,
+        from: ride.from,
+        to: ride.to,
+        time: ride.time,
+        seats,
+        totalFare,
+        savedRupees,
+        co2Saved,
+        payment: state.selectedPayment,
+        otp,
+        status: 'Confirmed',
+        rated: false
+      });
+
+      closeBookingModal();
+      updateWalletUI();
+      updateImpactStats();
+      renderRidesList();
+      renderMyRides();
+      switchTab('myrides');
+      showToast(`Seat booked with ${ride.driver}! Boarding OTP: ${otp}`);
+    }
+
+    // My Rides & Impact
+    function updateImpactStats() {
+      const activeOrDone = state.bookings.filter((b) => b.status !== 'Cancelled');
+      const totalRupees = activeOrDone.reduce((sum, b) => sum + b.savedRupees, 0);
+      const totalCo2 = activeOrDone.reduce((sum, b) => sum + b.co2Saved, 0);
+      const totalTrips = activeOrDone.length + state.offeredRides.length + state.matchedRiders.length;
+
+      document.getElementById('header-saved-rupees').textContent = `₹${totalRupees}`;
+      document.getElementById('header-saved-co2').textContent = `${totalCo2.toFixed(1)} kg CO₂`;
+      document.getElementById('stat-money').textContent = `₹${totalRupees}`;
+      document.getElementById('stat-co2').textContent = `${totalCo2.toFixed(1)} kg`;
+      document.getElementById('stat-trips').textContent = String(totalTrips);
+
+      const badge = document.getElementById('myrides-badge');
+      if (totalTrips > 0) {
+        badge.textContent = String(totalTrips);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function renderMyRides() {
+      const bookingsEl = document.getElementById('my-bookings-list');
+      if (state.bookings.length === 0) {
+        bookingsEl.innerHTML = `<p class="text-xs text-slate-500 py-2">No rides booked yet. Switch to <strong>Find a Pool</strong> to book your first shared ride.</p>`;
+      } else {
+        bookingsEl.innerHTML = state.bookings
+          .map((b) => {
+            const isCancelled = b.status === 'Cancelled';
+            const isCompleted = b.status === 'Completed';
+            return `
+              <div class="rounded-xl border ${isCancelled ? 'border-slate-200 bg-slate-50 opacity-70' : 'border-emerald-200 bg-emerald-50/40'} p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="text-xs font-bold text-slate-900">${HUBS[b.from].short} → ${HUBS[b.to].short}</p>
+                    <p class="text-[11px] text-slate-600">${b.driver} • ${b.vehicleModel} (${b.plate})</p>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    isCancelled ? 'bg-slate-200 text-slate-600' : isCompleted ? 'bg-slate-900 text-white' : 'bg-emerald-500 text-slate-950'
+                  }">${b.status}</span>
+                </div>
+                <div class="flex items-center justify-between text-xs text-slate-700">
+                  <span>${formatTime12h(b.time)} • ${b.seats} seat(s) • ₹${b.totalFare} (${b.payment})</span>
+                  ${!isCancelled && !isCompleted ? `<span class="font-mono font-bold bg-white border border-emerald-300 px-2 py-0.5 rounded-md text-emerald-800">OTP: ${b.otp}</span>` : ''}
+                </div>
+                ${
+                  !isCancelled && !isCompleted
+                    ? `<div class="flex items-center gap-2 pt-1">
+                        <button type="button" data-chat-bk="${b.bookingId}" class="chat-bk-btn px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-emerald-800 text-xs font-semibold hover:bg-emerald-50">Chat</button>
+                        <button type="button" data-complete-bk="${b.bookingId}" class="complete-bk-btn flex-1 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">Mark Completed</button>
+                        <button type="button" data-cancel-bk="${b.bookingId}" class="cancel-bk-btn px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-600 text-xs font-semibold hover:bg-rose-50">Cancel</button>
+                      </div>`
+                    : ''
+                }
+              </div>
+            `;
+          })
+          .join('');
+
+        bookingsEl.querySelectorAll('.chat-bk-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const bk = state.bookings.find((x) => x.bookingId === btn.dataset.chatBk);
+            if (bk) openChatThread(`bk-${bk.bookingId}`, bk.driver, `Driver • ${bk.vehicleModel}`, `${HUBS[bk.from].short} → ${HUBS[bk.to].short}`);
+          });
+        });
+
+        bookingsEl.querySelectorAll('.complete-bk-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const bk = state.bookings.find((x) => x.bookingId === btn.dataset.completeBk);
+            if (bk) {
+              bk.status = 'Completed';
+              renderMyRides();
+              showToast(`Trip with ${bk.driver} completed! You saved ₹${bk.savedRupees} & ${bk.co2Saved} kg CO₂.`);
+            }
+          });
+        });
+
+        bookingsEl.querySelectorAll('.cancel-bk-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const bk = state.bookings.find((x) => x.bookingId === btn.dataset.cancelBk);
+            if (bk && bk.status !== 'Cancelled') {
+              bk.status = 'Cancelled';
+              const ride = state.rides.find((r) => r.id === bk.rideId);
+              if (ride) ride.seatsLeft += bk.seats;
+              if (bk.payment === 'RidePool Wallet') {
+                state.walletBalance += bk.totalFare;
+                state.transactions.unshift({
+                  id: 'tx-' + Date.now(),
+                  title: `Refund: ${HUBS[bk.from].short} → ${HUBS[bk.to].short}`,
+                  method: 'RidePool Wallet',
+                  amount: bk.totalFare,
+                  type: 'credit',
+                  time: 'Just now'
+                });
+                updateWalletUI();
+              }
+              updateImpactStats();
+              renderRidesList();
+              renderMyRides();
+              showToast('Booking cancelled and seat released.');
+            }
+          });
+        });
+      }
+
+      const matchedEl = document.getElementById('my-matched-riders-list');
+      if (state.matchedRiders.length === 0) {
+        matchedEl.innerHTML = `<p class="text-xs text-slate-500 py-2">No matched passengers yet. Open <strong>Find Riders</strong> to invite people traveling to your destination.</p>`;
+      } else {
+        matchedEl.innerHTML = state.matchedRiders
+          .map(
+            (m) => `
+            <div class="rounded-xl border border-sky-200 bg-sky-50/50 p-3.5 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs font-bold text-slate-900">${m.riderName} (${m.seats} seat${m.seats > 1 ? 's' : ''})</p>
+                  <p class="text-[11px] text-slate-600">${HUBS[m.from].short} → ${HUBS[m.to].short} • ${formatTime12h(m.time)} (${m.date})</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-600 text-white">Invited</span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-slate-600">
+                <span>${m.carModel} (${m.carPlate})</span>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-emerald-700">Fuel Share: ₹${m.fare * m.seats}</span>
+                  <button type="button" data-chat-matched="${m.id}" class="chat-matched-btn px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold hover:bg-emerald-600">Chat</button>
+                </div>
+              </div>
+            </div>
+          `
+          )
+          .join('');
+
+        matchedEl.querySelectorAll('.chat-matched-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const m = state.matchedRiders.find((x) => x.id === btn.dataset.chatMatched);
+            if (m) openChatThread(`mr-${m.id}`, m.riderName, `Passenger • ${m.seats} seat(s)`, `${HUBS[m.from].short} → ${HUBS[m.to].short}`);
+          });
+        });
+      }
+
+      const offeredEl = document.getElementById('my-offered-list');
+      if (state.offeredRides.length === 0) {
+        offeredEl.innerHTML = `<p class="text-xs text-slate-500 py-2">You haven't published any rides yet. Use <strong>Offer a Ride</strong> to share empty seats.</p>`;
+      } else {
+        offeredEl.innerHTML = state.offeredRides
+          .map(
+            (r) => `
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <p class="text-xs font-bold text-slate-900">${HUBS[r.from].short} → ${HUBS[r.to].short}</p>
+                <p class="text-[11px] text-slate-600">${formatTime12h(r.time)} • ${r.vehicleModel} • ₹${r.price}/seat • ${r.seatsLeft}/${r.seatsTotal} left</p>
+              </div>
+              <button type="button" data-remove-offer="${r.id}" class="remove-offer-btn px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-600 text-xs font-semibold hover:bg-rose-50">Remove</button>
+            </div>
+          `
+          )
+          .join('');
+
+        offeredEl.querySelectorAll('.remove-offer-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.removeOffer;
+            state.offeredRides = state.offeredRides.filter((r) => r.id !== id);
+            state.rides = state.rides.filter((r) => r.id !== id);
+            if (state.selectedRideId === id) {
+              state.selectedRideId = null;
+              drawRideOnMap(null);
+            }
+            updateImpactStats();
+            renderRidesList();
+            renderMyRides();
+            showToast('Published ride removed.');
+          });
+        });
+      }
+    }
+
+    // Tab Switching
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      ['find', 'riders', 'offer', 'myrides'].forEach((t) => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabName);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tabName) {
+          btn.classList.add('bg-emerald-500', 'text-slate-950', 'shadow-sm');
+          btn.classList.remove('text-slate-300', 'hover:text-white');
+        } else {
+          btn.classList.remove('bg-emerald-500', 'text-slate-950', 'shadow-sm');
+          btn.classList.add('text-slate-300', 'hover:text-white');
+        }
+      });
+      if (map) setTimeout(() => map.invalidateSize(), 120);
+    }
+
+    function resetAllFilters() {
+      state.filters = {
+        pickup: 'all',
+        dropoff: 'all',
+        date: 'all',
+        seats: 1,
+        vehicle: 'all',
+        sort: 'price',
+        verifiedOnly: false,
+        womenOnly: false,
+        instantOnly: false,
+        quietOnly: false
+      };
+      document.getElementById('search-pickup').value = 'all';
+      document.getElementById('search-dropoff').value = 'all';
+      document.getElementById('search-date').value = 'all';
+      document.getElementById('search-seats').value = '1';
+      document.getElementById('search-vehicle').value = 'all';
+      document.getElementById('search-sort').value = 'price';
+      syncFilterChipStyles();
+      renderRidesList();
+    }
+
+    function syncFilterChipStyles() {
+      const pairs = [
+        ['filter-verified', state.filters.verifiedOnly],
+        ['filter-women', state.filters.womenOnly],
+        ['filter-instant', state.filters.instantOnly],
+        ['filter-quiet', state.filters.quietOnly]
+      ];
+      pairs.forEach(([id, active]) => {
+        const el = document.getElementById(id);
+        if (active) {
+          el.classList.add('bg-emerald-50', 'border-emerald-500', 'text-emerald-800');
+          el.classList.remove('border-slate-200', 'text-slate-600');
+        } else {
+          el.classList.remove('bg-emerald-50', 'border-emerald-500', 'text-emerald-800');
+          el.classList.add('border-slate-200', 'text-slate-600');
+        }
+      });
+    }
+
+    function setTripScope(scope, autoSelect = true) {
+      state.tripScope = scope;
+      state.filters.pickup = 'all';
+      state.filters.dropoff = 'all';
+      state.filters.date = 'all';
+      document.querySelectorAll('.scope-btn').forEach((btn) => {
+        if (btn.dataset.scope === scope) {
+          btn.className = 'scope-btn px-3 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-xs transition-all';
+        } else {
+          btn.className = 'scope-btn px-3 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all';
+        }
+      });
+      populateSearchHubs();
+      renderHubMarkers();
+      renderRidesList();
+      if (autoSelect) {
+        const firstMatch = getFilteredRides()[0] || null;
+        if (firstMatch) selectRide(firstMatch.id);
+        else {
+          state.selectedRideId = null;
+          drawRideOnMap(null);
+        }
+      }
+      lucide.createIcons();
+    }
+
+    function setOfferScope(scope) {
+      state.offerScope = scope;
+      document.querySelectorAll('.offer-scope-btn').forEach((btn) => {
+        if (btn.dataset.offerScope === scope) {
+          btn.className = 'offer-scope-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white transition-all';
+        } else {
+          btn.className = 'offer-scope-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all';
+        }
+      });
+      populateOfferHubs();
+    }
+
+    // Event Listeners
+    function bindEvents() {
+      document.querySelectorAll('.scope-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setTripScope(btn.dataset.scope, true));
+      });
+      document.querySelectorAll('.offer-scope-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setOfferScope(btn.dataset.offerScope));
+      });
+      document.getElementById('search-date').addEventListener('change', (e) => {
+        state.filters.date = e.target.value;
+        renderRidesList();
+      });
+      document.querySelectorAll('.nav-tab').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      document.getElementById('search-pickup').addEventListener('change', (e) => {
+        state.filters.pickup = e.target.value;
+        renderRidesList();
+      });
+      document.getElementById('search-dropoff').addEventListener('change', (e) => {
+        state.filters.dropoff = e.target.value;
+        renderRidesList();
+      });
+      document.getElementById('swap-route-btn').addEventListener('click', () => {
+        const p = document.getElementById('search-pickup');
+        const d = document.getElementById('search-dropoff');
+        const tmp = p.value;
+        p.value = d.value;
+        d.value = tmp;
+        state.filters.pickup = p.value;
+        state.filters.dropoff = d.value;
+        renderRidesList();
+      });
+      document.getElementById('search-seats').addEventListener('change', (e) => {
+        state.filters.seats = parseInt(e.target.value, 10);
+        renderRidesList();
+        if (state.selectedRideId) {
+          drawRideOnMap(state.rides.find((r) => r.id === state.selectedRideId) || null);
+        }
+      });
+      document.getElementById('search-vehicle').addEventListener('change', (e) => {
+        state.filters.vehicle = e.target.value;
+        renderRidesList();
+      });
+      document.getElementById('search-sort').addEventListener('change', (e) => {
+        state.filters.sort = e.target.value;
+        renderRidesList();
+      });
+
+      document.getElementById('filter-verified').addEventListener('click', () => {
+        state.filters.verifiedOnly = !state.filters.verifiedOnly;
+        syncFilterChipStyles();
+        renderRidesList();
+      });
+      document.getElementById('filter-women').addEventListener('click', () => {
+        state.filters.womenOnly = !state.filters.womenOnly;
+        syncFilterChipStyles();
+        renderRidesList();
+      });
+      document.getElementById('filter-instant').addEventListener('click', () => {
+        state.filters.instantOnly = !state.filters.instantOnly;
+        syncFilterChipStyles();
+        renderRidesList();
+      });
+      document.getElementById('filter-reset').addEventListener('click', resetAllFilters);
+
+      document.getElementById('sel-book-btn').addEventListener('click', () => {
+        if (state.selectedRideId) openBookingModal(state.selectedRideId);
+      });
+
+      document.getElementById('recenter-map-btn').addEventListener('click', () => {
+        if (state.selectedRideId) {
+          drawRideOnMap(state.rides.find((r) => r.id === state.selectedRideId) || null);
+        } else {
+          map.setView([17.985, 79.555], 13);
+        }
+      });
+
+      // Offer Form
+      ['offer-pickup', 'offer-dropoff', 'offer-vehicle-type'].forEach((id) => {
+        document.getElementById(id).addEventListener('change', updateSuggestedOfferFare);
+      });
+      document.getElementById('apply-suggested-fare').addEventListener('click', (e) => {
+        const val = e.target.dataset.suggested;
+        if (val) document.getElementById('offer-price').value = val;
+      });
+
+      document.getElementById('offer-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const from = document.getElementById('offer-pickup').value;
+        const to = document.getElementById('offer-dropoff').value;
+        if (from === to) {
+          showToast('Pickup and destination hubs must be different.');
+          return;
+        }
+        const name = document.getElementById('offer-driver-name').value.trim() || 'You';
+        const initials = name
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((w) => w[0].toUpperCase())
+          .join('');
+        const seats = parseInt(document.getElementById('offer-seats').value, 10);
+        const price = Math.max(20, parseInt(document.getElementById('offer-price').value, 10) || 60);
+
+        const isIC = state.offerScope === 'intercity';
+        const newRide = {
+          id: 'r-user-' + Date.now(),
+          scope: state.offerScope,
+          date: isIC ? document.getElementById('offer-date').value : undefined,
+          luggage: isIC ? document.getElementById('offer-luggage').value : undefined,
+          driver: name,
+          initials: initials || 'YP',
+          color: 'bg-slate-900',
+          company: 'Verified Commuter',
+          verifiedWork: true,
+          womenOnly: document.getElementById('offer-women').checked,
+          instantBook: document.getElementById('offer-instant').checked,
+          rating: 5.0,
+          trips: 1,
+          vehicleType: document.getElementById('offer-vehicle-type').value,
+          vehicleModel: document.getElementById('offer-car-model').value.trim() || 'Private Car',
+          plate: 'TS 03 RP 2026',
+          from,
+          to,
+          time: document.getElementById('offer-time').value || '09:15',
+          seatsTotal: seats,
+          seatsLeft: seats,
+          price,
+          ac: document.getElementById('offer-ac').checked,
+          recurring: document.getElementById('offer-recurring').checked,
+          quietRide: document.getElementById('offer-quiet').checked,
+          onTimePct: 100
+        };
+
+        state.rides.unshift(newRide);
+        state.offeredRides.unshift(newRide);
+        setTripScope(state.offerScope, false);
+        updateImpactStats();
+        renderRidesList();
+        renderMyRides();
+        selectRide(newRide.id);
+        switchTab('find');
+        showToast(`Ride published: ${HUBS[from].short} → ${HUBS[to].short} at ₹${price}/seat`);
+      });
+
+      // Booking Modal Controls
+      document.getElementById('close-booking-modal').addEventListener('click', closeBookingModal);
+      document.getElementById('confirm-booking-btn').addEventListener('click', confirmBooking);
+      document.querySelectorAll('.pay-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.selectedPayment = btn.dataset.pay;
+          document.querySelectorAll('.pay-opt').forEach((b) => {
+            if (b === btn) {
+              b.className = 'pay-opt py-2 px-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-900 text-xs font-bold';
+            } else {
+              b.className = 'pay-opt py-2 px-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold';
+            }
+          });
+        });
+      });
+
+      // SOS Modal Controls
+      document.getElementById('header-sos-btn').addEventListener('click', () => {
+        document.getElementById('sos-modal').classList.remove('hidden');
+      });
+      document.getElementById('close-sos-modal').addEventListener('click', () => {
+        document.getElementById('sos-modal').classList.add('hidden');
+      });
+      document.getElementById('share-trip-btn').addEventListener('click', () => {
+        const text = 'Live RidePool Trip Tracker — Hyderabad Carpool (Demo Link)';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(() => {});
+        }
+        showToast('Live trip tracking link copied to clipboard.');
+      });
+      document.getElementById('trigger-sos-btn').addEventListener('click', () => {
+        document.getElementById('sos-modal').classList.add('hidden');
+        showToast('SOS test alert sent to emergency contacts & safety desk.');
+      });
+    }
+
+    // Auth, Profile & Payments Logic
+    function getInitials(name) {
+      return (name || 'GC')
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0].toUpperCase())
+        .join('') || 'U';
+    }
+
+    function saveUserToStorage() {
+      try {
+        if (state.user) localStorage.setItem('ridepool_user', JSON.stringify(state.user));
+        else localStorage.removeItem('ridepool_user');
+      } catch (_) {}
+    }
+
+    function loadUserFromStorage() {
+      try {
+        const raw = localStorage.getItem('ridepool_user');
+        if (raw) state.user = JSON.parse(raw);
+      } catch (_) {}
+    }
+
+    function updateAuthUI() {
+      const avatarEl = document.getElementById('header-user-avatar');
+      const labelEl = document.getElementById('header-user-label');
+      const ddName = document.getElementById('dropdown-user-name');
+      const ddSub = document.getElementById('dropdown-user-sub');
+      const signOutBtn = document.getElementById('menu-signout');
+      const loginBtn = document.getElementById('menu-open-login');
+      const regBtn = document.getElementById('menu-open-register');
+
+      if (state.user) {
+        const init = getInitials(state.user.name);
+        avatarEl.textContent = init;
+        labelEl.textContent = state.user.name.split(' ')[0];
+        ddName.textContent = state.user.name;
+        ddSub.textContent = state.user.email || state.user.phone || 'Verified Member';
+        signOutBtn.classList.remove('hidden');
+        loginBtn.classList.add('hidden');
+        regBtn.classList.add('hidden');
+        document.getElementById('offer-driver-name').value = state.user.name;
+        if (state.user.carModel) {
+          document.getElementById('offer-car-model').value = state.user.carModel;
+          document.getElementById('invite-car-model').value = state.user.carModel;
+        }
+        if (state.user.carPlate) {
+          document.getElementById('invite-car-plate').value = state.user.carPlate;
+        }
+        if (state.user.carSeats) {
+          document.getElementById('offer-seats').value = String(state.user.carSeats);
+        }
+      } else {
+        avatarEl.innerHTML = '<i data-lucide="user" class="w-4 h-4"></i>';
+        labelEl.textContent = 'Sign In';
+        ddName.textContent = 'Guest Commuter';
+        ddSub.textContent = 'Sign in to sync rides & payments';
+        signOutBtn.classList.add('hidden');
+        loginBtn.classList.remove('hidden');
+        regBtn.classList.remove('hidden');
+      }
+      lucide.createIcons();
+    }
+
+    function toggleProfileDropdown(forceOpen) {
+      const dd = document.getElementById('profile-dropdown');
+      if (typeof forceOpen === 'boolean') dd.classList.toggle('hidden', !forceOpen);
+      else dd.classList.toggle('hidden');
+    }
+
+    function openAuthModal(mode = 'login') {
+      toggleProfileDropdown(false);
+      switchAuthTab(mode);
+      document.getElementById('auth-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeAuthModal() {
+      document.getElementById('auth-modal').classList.add('hidden');
+    }
+
+    function switchAuthTab(mode) {
+      const isLogin = mode === 'login';
+      document.getElementById('login-form').classList.toggle('hidden', !isLogin);
+      document.getElementById('register-form').classList.toggle('hidden', isLogin);
+      const tLogin = document.getElementById('auth-tab-login');
+      const tReg = document.getElementById('auth-tab-register');
+      if (isLogin) {
+        tLogin.className = 'py-2 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-xs transition-all';
+        tReg.className = 'py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all';
+      } else {
+        tReg.className = 'py-2 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-xs transition-all';
+        tLogin.className = 'py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all';
+      }
+    }
+
+    function openProfileModal() {
+      toggleProfileDropdown(false);
+      if (!state.user) {
+        openAuthModal('login');
+        showToast('Sign in or register to view and edit your profile.');
+        return;
+      }
+      document.getElementById('prof-avatar').textContent = getInitials(state.user.name);
+      document.getElementById('prof-name').textContent = state.user.name;
+      document.getElementById('prof-email').textContent = state.user.email || 'No email set';
+      document.getElementById('prof-role').textContent = state.user.role || 'Rider & Driver';
+      document.getElementById('prof-verified-pill').classList.toggle('hidden', !state.user.verifiedWork);
+      document.getElementById('prof-edit-name').value = state.user.name || '';
+      document.getElementById('prof-edit-phone').value = state.user.phone || '';
+      document.getElementById('prof-edit-company').value = state.user.company || '';
+      document.getElementById('profile-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeProfileModal() {
+      document.getElementById('profile-modal').classList.add('hidden');
+    }
+
+    function updateWalletUI() {
+      const formatted = `₹${state.walletBalance}`;
+      document.getElementById('header-wallet-balance').textContent = formatted;
+      document.getElementById('dropdown-wallet-badge').textContent = formatted;
+      document.getElementById('payments-wallet-balance').textContent = formatted;
+      document.getElementById('modal-wallet-opt').textContent = `Wallet (${formatted})`;
+
+      // Saved methods
+      const methodsEl = document.getElementById('saved-methods-list');
+      methodsEl.innerHTML = state.paymentMethods
+        .map(
+          (pm) => `
+          <div class="flex items-center justify-between p-3 rounded-xl border ${pm.isDefault ? 'border-emerald-400 bg-emerald-50/40' : 'border-slate-200 bg-slate-50'}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${pm.type === 'UPI' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-800'}">${pm.type}</span>
+              <span class="text-xs font-semibold text-slate-900 truncate">${pm.label}</span>
+              ${pm.isDefault ? '<span class="text-[10px] font-bold text-emerald-700">Default</span>' : ''}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${!pm.isDefault ? `<button type="button" data-default-pm="${pm.id}" class="set-default-pm text-[11px] font-semibold text-emerald-700 hover:underline">Set Default</button>` : ''}
+              <button type="button" data-remove-pm="${pm.id}" class="remove-pm text-[11px] font-semibold text-rose-600 hover:underline">Remove</button>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+
+      methodsEl.querySelectorAll('.set-default-pm').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.paymentMethods.forEach((m) => (m.isDefault = m.id === btn.dataset.defaultPm));
+          updateWalletUI();
+          showToast('Default payment method updated.');
+        });
+      });
+
+      methodsEl.querySelectorAll('.remove-pm').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (state.paymentMethods.length <= 1) {
+            showToast('Keep at least one saved payment method.');
+            return;
+          }
+          state.paymentMethods = state.paymentMethods.filter((m) => m.id !== btn.dataset.removePm);
+          if (!state.paymentMethods.some((m) => m.isDefault)) state.paymentMethods[0].isDefault = true;
+          updateWalletUI();
+          showToast('Payment method removed.');
+        });
+      });
+
+      // Transactions
+      const txEl = document.getElementById('transactions-list');
+      txEl.innerHTML = state.transactions
+        .slice(0, 8)
+        .map(
+          (tx) => `
+          <div class="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 bg-slate-50/70 text-xs">
+            <div class="min-w-0">
+              <p class="font-semibold text-slate-800 truncate">${tx.title}</p>
+              <p class="text-[11px] text-slate-500">${tx.method} • ${tx.time}</p>
+            </div>
+            <span class="font-bold shrink-0 ${tx.type === 'credit' ? 'text-emerald-600' : 'text-slate-900'}">${tx.type === 'credit' ? '+' : '-'}₹${tx.amount}</span>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    function openPaymentsModal() {
+      toggleProfileDropdown(false);
+      updateWalletUI();
+      document.getElementById('payments-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closePaymentsModal() {
+      document.getElementById('payments-modal').classList.add('hidden');
+    }
+
+    function addMoneyToWallet(amount) {
+      const val = parseInt(amount, 10);
+      if (!val || val < 10) {
+        showToast('Enter a valid amount (minimum ₹10).');
+        return;
+      }
+      state.walletBalance += val;
+      state.transactions.unshift({
+        id: 'tx-' + Date.now(),
+        title: 'Wallet Top-Up via UPI',
+        method: 'UPI Instant',
+        amount: val,
+        type: 'credit',
+        time: 'Just now'
+      });
+      updateWalletUI();
+      showToast(`₹${val} added to your RidePool Wallet!`);
+    }
+
+    function bindAuthAndPaymentsEvents() {
+      document.getElementById('profile-menu-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleProfileDropdown();
+      });
+      document.addEventListener('click', (e) => {
+        const wrapper = document.getElementById('profile-menu-wrapper');
+        if (wrapper && !wrapper.contains(e.target)) toggleProfileDropdown(false);
+      });
+
+      document.getElementById('header-wallet-btn').addEventListener('click', openPaymentsModal);
+      document.getElementById('menu-open-profile').addEventListener('click', openProfileModal);
+      document.getElementById('menu-open-payments').addEventListener('click', openPaymentsModal);
+      document.getElementById('menu-open-login').addEventListener('click', () => openAuthModal('login'));
+      document.getElementById('menu-open-register').addEventListener('click', () => openAuthModal('register'));
+      document.getElementById('menu-open-sos').addEventListener('click', () => {
+        toggleProfileDropdown(false);
+        document.getElementById('sos-modal').classList.remove('hidden');
+      });
+      document.getElementById('menu-signout').addEventListener('click', () => {
+        state.user = null;
+        saveUserToStorage();
+        toggleProfileDropdown(false);
+        updateAuthUI();
+        showToast('Signed out of RidePool.');
+      });
+
+      // Auth Modal
+      document.getElementById('close-auth-modal').addEventListener('click', closeAuthModal);
+      document.getElementById('auth-tab-login').addEventListener('click', () => switchAuthTab('login'));
+      document.getElementById('auth-tab-register').addEventListener('click', () => switchAuthTab('register'));
+
+      document.getElementById('demo-login-btn').addEventListener('click', () => {
+        state.user = {
+          name: 'Aarav Reddy',
+          email: 'aarav.reddy@techcorp.in',
+          phone: '+91 98765 43210',
+          company: 'Hanamkonda / Warangal',
+          role: 'Both Rider & Driver',
+          verifiedWork: true
+        };
+        saveUserToStorage();
+        updateAuthUI();
+        closeAuthModal();
+        showToast('Welcome back, Aarav Reddy!');
+      });
+
+      document.getElementById('login-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const identifier = document.getElementById('login-email').value.trim();
+        const nameGuess = identifier.includes('@')
+          ? identifier.split('@')[0].replace(/[._]/g, ' ').replace(/\w/g, (c) => c.toUpperCase())
+          : 'Commuter';
+        state.user = {
+          name: nameGuess,
+          email: identifier.includes('@') ? identifier : '',
+          phone: identifier.includes('@') ? '+91 98765 43210' : identifier,
+          company: 'Verified Commuter',
+          role: 'Both Rider & Driver',
+          verifiedWork: identifier.includes('@')
+        };
+        saveUserToStorage();
+        updateAuthUI();
+        closeAuthModal();
+        showToast(`Signed in as ${state.user.name}!`);
+      });
+
+      document.getElementById('register-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('reg-name').value.trim();
+        const phone = document.getElementById('reg-phone').value.trim();
+        const email = document.getElementById('reg-email').value.trim();
+        const role = document.getElementById('reg-role').value;
+        const verifiedWork = document.getElementById('reg-verify-work').checked;
+        const carModel = document.getElementById('reg-car-model').value.trim();
+        const carPlate = document.getElementById('reg-car-plate').value.trim().toUpperCase();
+        const carType = document.getElementById('reg-car-type').value;
+        const carSeats = document.getElementById('reg-car-seats').value;
+        state.user = { name, phone, email, company: '', role, verifiedWork, carModel, carPlate, carType, carSeats };
+        saveUserToStorage();
+        updateAuthUI();
+        closeAuthModal();
+        showToast(`Account created! Welcome to RidePool, ${name}.`);
+      });
+
+      // Profile Modal
+      document.getElementById('close-profile-modal').addEventListener('click', closeProfileModal);
+      document.getElementById('prof-open-payments').addEventListener('click', () => {
+        closeProfileModal();
+        openPaymentsModal();
+      });
+      document.getElementById('profile-edit-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!state.user) return;
+        state.user.name = document.getElementById('prof-edit-name').value.trim() || state.user.name;
+        state.user.phone = document.getElementById('prof-edit-phone').value.trim();
+        state.user.company = document.getElementById('prof-edit-company').value.trim();
+        saveUserToStorage();
+        updateAuthUI();
+        closeProfileModal();
+        showToast('Profile details saved.');
+      });
+
+      // Payments Modal
+      document.getElementById('close-payments-modal').addEventListener('click', closePaymentsModal);
+      document.getElementById('modal-manage-payments').addEventListener('click', () => {
+        closeBookingModal();
+        openPaymentsModal();
+      });
+      document.querySelectorAll('.topup-chip').forEach((btn) => {
+        btn.addEventListener('click', () => addMoneyToWallet(btn.dataset.topup));
+      });
+      document.getElementById('custom-topup-btn').addEventListener('click', () => {
+        const input = document.getElementById('custom-topup-input');
+        addMoneyToWallet(input.value);
+        input.value = '';
+      });
+      document.getElementById('add-payment-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const type = document.getElementById('new-pay-type').value;
+        const label = document.getElementById('new-pay-label').value.trim();
+        if (!label) return;
+        state.paymentMethods.push({ id: 'pm-' + Date.now(), type, label, isDefault: false });
+        document.getElementById('new-pay-label').value = '';
+        updateWalletUI();
+        showToast(`Saved ${type}: ${label}`);
+      });
+    }
+
+    // Find Riders (Car Owner Passenger Search) Logic
+    function populateRiderHubs() {
+      const fromEl = document.getElementById('rider-filter-from');
+      const toEl = document.getElementById('rider-filter-to');
+      const isIC = state.riderScope === 'intercity';
+      const hubList = Object.values(HUBS).filter((h) => h.scope === state.riderScope);
+      fromEl.innerHTML = `<option value="all">${isIC ? 'Any Start City' : 'Any Pickup Hub'}</option>` + hubList.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
+      toEl.innerHTML = `<option value="all">${isIC ? 'Any Destination City' : 'Any Destination Hub'}</option>` + hubList.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
+    }
+
+    function setRiderScope(scope) {
+      state.riderScope = scope;
+      state.riderFilters.from = 'all';
+      state.riderFilters.to = 'all';
+      document.querySelectorAll('.rider-scope-btn').forEach((btn) => {
+        if (btn.dataset.riderScope === scope) {
+          btn.className = 'rider-scope-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white transition-all';
+        } else {
+          btn.className = 'rider-scope-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-all';
+        }
+      });
+      populateRiderHubs();
+      renderRiderRequests();
+    }
+
+    function drawRiderRequestOnMap(req) {
+      routeLayer.clearLayers();
+      const fromHub = HUBS[req.from];
+      const toHub = HUBS[req.to];
+      if (!fromHub || !toHub) return;
+      const isIC = req.scope === 'intercity';
+      const km = estimateRoadKm(req.from, req.to);
+      const dur = formatTripDuration(km, isIC);
+      const arcScale = Math.max(0.008, Math.hypot(Math.abs(fromHub.lat - toHub.lat), Math.abs(fromHub.lng - toHub.lng)) * 0.12);
+      const line = L.polyline(
+        [
+          [fromHub.lat, fromHub.lng],
+          [(fromHub.lat + toHub.lat) / 2 + arcScale, (fromHub.lng + toHub.lng) / 2 - arcScale * 0.6],
+          [toHub.lat, toHub.lng]
+        ],
+        { color: '#0284c7', weight: 5, opacity: 0.9, dashArray: '8, 6' }
+      ).addTo(routeLayer);
+
+      L.circleMarker([fromHub.lat, fromHub.lng], { radius: 9, fillColor: '#0284c7', color: '#ffffff', weight: 3, fillOpacity: 1 })
+        .bindPopup(`<div class="text-xs"><strong>Passenger Pickup:</strong> ${fromHub.name}<br/>${req.name} (${req.seatsNeeded} seat)</div>`)
+        .addTo(routeLayer)
+        .openPopup();
+      L.circleMarker([toHub.lat, toHub.lng], { radius: 9, fillColor: '#0f172a', color: '#ffffff', weight: 3, fillOpacity: 1 })
+        .bindPopup(`<div class="text-xs"><strong>Destination:</strong> ${toHub.name}</div>`)
+        .addTo(routeLayer);
+
+      map.fitBounds(line.getBounds(), { padding: [55, 55] });
+      document.getElementById('map-route-title').textContent = `Rider Request: ${fromHub.short} → ${toHub.short}`;
+      document.getElementById('map-distance-badge').textContent = `~${km} km • ${dur}`;
+      document.getElementById('selected-ride-bar').classList.add('hidden');
+    }
+
+    function renderRiderRequests() {
+      const container = document.getElementById('rider-requests-list');
+      const f = state.riderFilters;
+      const list = state.riderRequests.filter((r) => {
+        if (r.scope !== state.riderScope) return false;
+        if (f.from !== 'all' && r.from !== f.from) return false;
+        if (f.to !== 'all' && r.to !== f.to) return false;
+        if (f.verifiedOnly && !r.verifiedWork) return false;
+        if (f.womenOnly && !r.womenRider) return false;
+        return true;
+      });
+
+      document.getElementById('rider-requests-count').textContent = `${list.length} Passenger Request${list.length === 1 ? '' : 's'}`;
+
+      if (list.length === 0) {
+        container.innerHTML = `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">No passenger requests match these hubs yet. Try clearing filters or publishing your ride under <strong>Offer a Ride</strong>.</div>`;
+        return;
+      }
+
+      container.innerHTML = list
+        .map((r) => `
+          <article data-req-id="${r.id}" class="rider-req-card cursor-pointer bg-white rounded-2xl p-4 border border-slate-200/90 hover:border-sky-400 shadow-xs transition-all">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-full ${r.color} text-white font-bold text-sm flex items-center justify-center shrink-0">${r.initials}</div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <h3 class="text-sm font-bold text-slate-900 truncate">${r.name}</h3>
+                    <span class="text-[11px] font-semibold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md">★ ${r.rating.toFixed(1)}</span>
+                    ${r.verifiedWork ? '<span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">Work Verified</span>' : ''}
+                  </div>
+                  <p class="text-xs text-slate-500 truncate mt-0.5">${r.company} • Needs ${r.seatsNeeded} seat${r.seatsNeeded > 1 ? 's' : ''}</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="text-base font-extrabold text-emerald-700">₹${r.budgetPerSeat * r.seatsNeeded}</p>
+                <p class="text-[10px] font-medium text-slate-500">₹${r.budgetPerSeat}/seat</p>
+              </div>
+            </div>
+
+            <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+              <div class="font-semibold text-slate-800 truncate">${HUBS[r.from].short} <span class="text-sky-600">→</span> ${HUBS[r.to].short}</div>
+              <div class="text-slate-500 shrink-0 font-semibold">${r.date} • ${formatTime12h(r.time)}</div>
+            </div>
+
+            <div class="mt-2.5 flex items-center justify-between gap-2">
+              <p class="text-[11px] text-slate-500 truncate">${r.note}</p>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-chat-req="${r.id}" class="chat-req-btn px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold">Chat</button>
+                ${
+                  r.invited
+                    ? '<span class="px-3 py-1.5 rounded-xl bg-sky-100 text-sky-800 text-xs font-bold">Invited ✓</span>'
+                    : `<button type="button" data-invite-id="${r.id}" class="invite-rider-btn px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-emerald-500 hover:text-slate-950 text-white text-xs font-bold transition-colors">Offer My Seat</button>`
+                }
+              </div>
+            </div>
+          </article>
+        `)
+        .join('');
+
+      container.querySelectorAll('.rider-req-card').forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.invite-rider-btn')) return;
+          const req = state.riderRequests.find((x) => x.id === card.dataset.reqId);
+          if (req) drawRiderRequestOnMap(req);
+        });
+      });
+
+      container.querySelectorAll('.chat-req-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const req = state.riderRequests.find((x) => x.id === btn.dataset.chatReq);
+          if (req) openChatThread(`req-${req.id}`, req.name, `Passenger • Needs ${req.seatsNeeded} seat(s)`, `${HUBS[req.from].short} → ${HUBS[req.to].short}`);
+        });
+      });
+
+      container.querySelectorAll('.invite-rider-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openInviteModal(btn.dataset.inviteId);
+        });
+      });
+    }
+
+    function openInviteModal(reqId) {
+      const req = state.riderRequests.find((r) => r.id === reqId);
+      if (!req) return;
+      state.inviteModalReqId = reqId;
+      drawRiderRequestOnMap(req);
+      document.getElementById('invite-rider-summary').innerHTML = `
+        <div class="flex justify-between"><span class="text-slate-500">Passenger</span><span class="font-bold text-slate-900">${req.name} (${req.seatsNeeded} seat${req.seatsNeeded > 1 ? 's' : ''})</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Route</span><span class="font-semibold text-slate-800">${HUBS[req.from].short} → ${HUBS[req.to].short}</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Requested Window</span><span class="font-medium text-slate-700">${req.date} • ${formatTime12h(req.time)}</span></div>
+      `;
+      document.getElementById('invite-time').value = req.time;
+      document.getElementById('invite-fare').value = String(req.budgetPerSeat);
+      if (state.user && state.user.carModel) document.getElementById('invite-car-model').value = state.user.carModel;
+      if (state.user && state.user.carPlate) document.getElementById('invite-car-plate').value = state.user.carPlate;
+      document.getElementById('invite-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function bindRiderSearchEvents() {
+      document.querySelectorAll('.rider-scope-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setRiderScope(btn.dataset.riderScope));
+      });
+      document.getElementById('rider-filter-from').addEventListener('change', (e) => {
+        state.riderFilters.from = e.target.value;
+        renderRiderRequests();
+      });
+      document.getElementById('rider-filter-to').addEventListener('change', (e) => {
+        state.riderFilters.to = e.target.value;
+        renderRiderRequests();
+      });
+      document.getElementById('rider-filter-verified').addEventListener('click', (e) => {
+        state.riderFilters.verifiedOnly = !state.riderFilters.verifiedOnly;
+        e.currentTarget.classList.toggle('bg-emerald-50', state.riderFilters.verifiedOnly);
+        e.currentTarget.classList.toggle('border-emerald-500', state.riderFilters.verifiedOnly);
+        e.currentTarget.classList.toggle('text-emerald-800', state.riderFilters.verifiedOnly);
+        renderRiderRequests();
+      });
+      document.getElementById('rider-filter-women').addEventListener('click', (e) => {
+        state.riderFilters.womenOnly = !state.riderFilters.womenOnly;
+        e.currentTarget.classList.toggle('bg-emerald-50', state.riderFilters.womenOnly);
+        e.currentTarget.classList.toggle('border-emerald-500', state.riderFilters.womenOnly);
+        e.currentTarget.classList.toggle('text-emerald-800', state.riderFilters.womenOnly);
+        renderRiderRequests();
+      });
+      document.getElementById('rider-filter-reset').addEventListener('click', () => {
+        state.riderFilters = { from: 'all', to: 'all', verifiedOnly: false, womenOnly: false };
+        document.getElementById('rider-filter-from').value = 'all';
+        document.getElementById('rider-filter-to').value = 'all';
+        ['rider-filter-verified', 'rider-filter-women'].forEach((id) => {
+          document.getElementById(id).classList.remove('bg-emerald-50', 'border-emerald-500', 'text-emerald-800');
+        });
+        renderRiderRequests();
+      });
+      document.getElementById('open-car-owner-reg-shortcut').addEventListener('click', () => {
+        openAuthModal('register');
+        document.getElementById('reg-role').value = 'Driver';
+        document.getElementById('reg-vehicle-section').classList.remove('hidden');
+      });
+      document.getElementById('reg-role').addEventListener('change', (e) => {
+        const showCar = e.target.value !== 'Rider';
+        document.getElementById('reg-vehicle-section').classList.toggle('hidden', !showCar);
+      });
+      document.getElementById('close-invite-modal').addEventListener('click', () => {
+        document.getElementById('invite-modal').classList.add('hidden');
+      });
+      document.getElementById('invite-passenger-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const req = state.riderRequests.find((r) => r.id === state.inviteModalReqId);
+        if (!req) return;
+        req.invited = true;
+        const fare = Math.max(20, parseInt(document.getElementById('invite-fare').value, 10) || req.budgetPerSeat);
+        const carModel = document.getElementById('invite-car-model').value.trim();
+        const carPlate = document.getElementById('invite-car-plate').value.trim().toUpperCase();
+        const time = document.getElementById('invite-time').value;
+        state.matchedRiders.unshift({
+          id: 'mr-' + Date.now(),
+          riderName: req.name,
+          from: req.from,
+          to: req.to,
+          date: req.date,
+          time,
+          seats: req.seatsNeeded,
+          fare,
+          carModel,
+          carPlate
+        });
+        document.getElementById('invite-modal').classList.add('hidden');
+        updateImpactStats();
+        renderRiderRequests();
+        renderMyRides();
+        showToast(`Seat offer sent to ${req.name}! View in My Rides.`);
+      });
+    }
+
+    // In-App Ride Chat Logic
+    function nowTimeLabel() {
+      const d = new Date();
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function updateChatUnreadBadge() {
+      const totalUnread = Object.values(state.chats).reduce((sum, c) => sum + (c.unread || 0), 0);
+      const badge = document.getElementById('chat-unread-badge');
+      if (totalUnread > 0) {
+        badge.textContent = String(totalUnread);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function openChatThread(id, name, roleLabel, route) {
+      if (!state.chats[id]) {
+        state.chats[id] = {
+          id,
+          name,
+          roleLabel,
+          route,
+          unread: 0,
+          messages: [
+            { sender: 'them', text: `Hi! Ready to coordinate for ${route}. Where should we meet?`, time: nowTimeLabel() }
+          ]
+        };
+      }
+      state.activeChatId = id;
+      state.chats[id].unread = 0;
+      updateChatUnreadBadge();
+      renderChatModal();
+      document.getElementById('chat-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function renderChatModal() {
+      const threads = Object.values(state.chats);
+      if (!state.activeChatId && threads.length > 0) state.activeChatId = threads[0].id;
+      const active = state.chats[state.activeChatId];
+
+      const listEl = document.getElementById('chat-thread-list');
+      listEl.innerHTML = threads
+        .map(
+          (t) => `
+          <button type="button" data-thread-id="${t.id}" class="chat-thread-btn w-full text-left px-3.5 py-3 transition-colors ${
+            t.id === state.activeChatId ? 'bg-emerald-50 border-l-4 border-emerald-500' : 'hover:bg-slate-100'
+          }">
+            <div class="flex items-center justify-between gap-1">
+              <p class="text-xs font-bold text-slate-900 truncate">${t.name}</p>
+              ${t.unread > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold">${t.unread}</span>` : ''}
+            </div>
+            <p class="text-[11px] text-slate-500 truncate">${t.route}</p>
+          </button>
+        `
+        )
+        .join('');
+
+      listEl.querySelectorAll('.chat-thread-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.activeChatId = btn.dataset.threadId;
+          if (state.chats[state.activeChatId]) state.chats[state.activeChatId].unread = 0;
+          updateChatUnreadBadge();
+          renderChatModal();
+        });
+      });
+
+      if (!active) return;
+      document.getElementById('chat-active-title').textContent = active.name;
+      document.getElementById('chat-active-sub').textContent = `${active.roleLabel} • ${active.route}`;
+
+      const box = document.getElementById('chat-messages-box');
+      box.innerHTML = active.messages
+        .map((m) => {
+          const isMe = m.sender === 'me';
+          return `
+            <div class="flex ${isMe ? 'justify-end' : 'justify-start'}">
+              <div class="max-w-[80%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                isMe ? 'bg-slate-900 text-white rounded-br-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
+              }">
+                <p>${m.text}</p>
+                <p class="text-[10px] mt-1 ${isMe ? 'text-slate-400 text-right' : 'text-slate-400'}">${m.time}</p>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function sendChatMessage(text) {
+      const msg = text.trim();
+      if (!msg || !state.activeChatId || !state.chats[state.activeChatId]) return;
+      const threadId = state.activeChatId;
+      state.chats[threadId].messages.push({ sender: 'me', text: msg, time: nowTimeLabel() });
+      renderChatModal();
+
+      // Simulated live reply from matched driver/rider
+      setTimeout(() => {
+        const t = state.chats[threadId];
+        if (!t) return;
+        const replies = [
+          'Got it, sounds good! See you at the pickup point.',
+          'Perfect, I will share my live ETA 10 minutes before arrival.',
+          'Thanks for the update—on schedule!'
+        ];
+        const replyText = replies[t.messages.length % replies.length];
+        t.messages.push({ sender: 'them', text: replyText, time: nowTimeLabel() });
+        const modalOpen = !document.getElementById('chat-modal').classList.contains('hidden');
+        if (modalOpen && state.activeChatId === threadId) {
+          renderChatModal();
+        } else {
+          t.unread = (t.unread || 0) + 1;
+          updateChatUnreadBadge();
+          showToast(`New message from ${t.name}`);
+        }
+      }, 850);
+    }
+
+    function bindChatEvents() {
+      document.getElementById('header-chat-btn').addEventListener('click', () => {
+        const threads = Object.values(state.chats);
+        if (threads.length > 0 && !state.activeChatId) state.activeChatId = threads[0].id;
+        if (state.activeChatId && state.chats[state.activeChatId]) state.chats[state.activeChatId].unread = 0;
+        updateChatUnreadBadge();
+        renderChatModal();
+        document.getElementById('chat-modal').classList.remove('hidden');
+        lucide.createIcons();
+      });
+
+      document.getElementById('close-chat-modal').addEventListener('click', () => {
+        document.getElementById('chat-modal').classList.add('hidden');
+      });
+
+      document.getElementById('sel-chat-btn').addEventListener('click', () => {
+        const ride = state.rides.find((r) => r.id === state.selectedRideId);
+        if (ride) {
+          openChatThread(`ride-${ride.id}`, ride.driver, `Driver • ${ride.vehicleModel}`, `${HUBS[ride.from].short} → ${HUBS[ride.to].short}`);
+        }
+      });
+
+      document.getElementById('chat-send-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('chat-input');
+        sendChatMessage(input.value);
+        input.value = '';
+      });
+
+      document.querySelectorAll('.quick-reply-btn').forEach((btn) => {
+        btn.addEventListener('click', () => sendChatMessage(btn.dataset.quick));
+      });
+    }
+
+    // Boot App
+    window.addEventListener('DOMContentLoaded', () => {
+      loadUserFromStorage();
+      populateHubSelects();
+      initMap();
+      bindEvents();
+      bindAuthAndPaymentsEvents();
+      populateRiderHubs();
+      bindRiderSearchEvents();
+      // Seed realistic reliability scores & ride vibes on initial rides
+      state.rides.forEach((r, idx) => {
+        if (!r.onTimePct) r.onTimePct = [99, 98, 97, 100, 96, 99, 97, 99][idx % 8];
+        if (typeof r.quietRide === 'undefined') r.quietRide = idx % 2 === 0;
+        if (typeof r.recurring === 'undefined') r.recurring = (r.scope || 'city') === 'city' && idx < 4;
+      });
+
+      document.getElementById('filter-quiet').addEventListener('click', () => {
+        state.filters.quietOnly = !state.filters.quietOnly;
+        syncFilterChipStyles();
+        renderRidesList();
+      });
+
+      // Post a Ride Request Modal handlers
+      document.getElementById('open-post-request-btn').addEventListener('click', () => {
+        const hubs = Object.values(HUBS).filter((h) => h.scope === state.tripScope);
+        const fromEl = document.getElementById('req-from');
+        const toEl = document.getElementById('req-to');
+        fromEl.innerHTML = hubs.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
+        toEl.innerHTML = hubs.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
+        if (hubs.length > 1) toEl.value = hubs[1].id;
+        document.getElementById('req-budget').value = state.tripScope === 'intercity' ? '650' : '80';
+        document.getElementById('post-request-modal').classList.remove('hidden');
+        lucide.createIcons();
+      });
+      document.getElementById('close-post-request-modal').addEventListener('click', () => {
+        document.getElementById('post-request-modal').classList.add('hidden');
+      });
+      document.getElementById('post-request-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const from = document.getElementById('req-from').value;
+        const to = document.getElementById('req-to').value;
+        if (from === to) {
+          showToast('Pickup and destination hubs must be different.');
+          return;
+        }
+        const userName = (state.user && state.user.name) || 'Guest Commuter';
+        const newReq = {
+          id: 'rq-user-' + Date.now(),
+          scope: state.tripScope,
+          name: userName,
+          initials: getInitials(userName),
+          color: 'bg-slate-900',
+          company: (state.user && state.user.company) || 'Verified Commuter',
+          verifiedWork: Boolean(state.user && state.user.verifiedWork),
+          womenRider: false,
+          rating: 5.0,
+          from,
+          to,
+          date: 'Today',
+          time: document.getElementById('req-time').value || '09:00',
+          seatsNeeded: parseInt(document.getElementById('req-seats').value, 10) || 1,
+          budgetPerSeat: parseInt(document.getElementById('req-budget').value, 10) || 80,
+          note: document.getElementById('req-note').value.trim() || 'Looking for a verified carpool seat',
+          invited: false
+        };
+        state.riderRequests.unshift(newReq);
+        document.getElementById('post-request-modal').classList.add('hidden');
+        setRiderScope(state.tripScope);
+        switchTab('riders');
+        showToast('Ride request live! Car owners can now invite you.');
+      });
+
+      bindChatEvents();
+      updateChatUnreadBadge();
+      renderRiderRequests();
+      updateAuthUI();
+      updateWalletUI();
+      renderRidesList();
+      renderMyRides();
+      updateImpactStats();
+      selectRide(INITIAL_RIDES[0].id);
+      lucide.createIcons();
+    });
+  </script>
+
+  <script>
+    // Live Multi-Phone Socket.IO Sync Bridge (active when served by realtime-server)
+    window.addEventListener('load', () => {
+      if (typeof window.io !== 'function') return;
+      const socket = window.io();
+
+      socket.on('connect', () => {
+        socket.emit('sync:init', {
+          rides: state.rides,
+          riderRequests: state.riderRequests,
+          chats: state.chats
+        });
+        showToast('Live Multi-Phone Sync Connected!');
+      });
+
+      socket.on('sync:state', (srv) => {
+        if (Array.isArray(srv.rides)) state.rides = srv.rides;
+        if (Array.isArray(srv.riderRequests)) state.riderRequests = srv.riderRequests;
+        renderRidesList();
+        renderRiderRequests();
+      });
+
+      socket.on('ride:published', (ride) => {
+        if (!state.rides.some((r) => r.id === ride.id)) {
+          state.rides.unshift(ride);
+          renderRidesList();
+          showToast(`New live ride: ${ride.driver} (${HUBS[ride.from]?.short || ride.from} → ${HUBS[ride.to]?.short || ride.to})`);
+        }
+      });
+
+      socket.on('ride:removed', ({ rideId }) => {
+        state.rides = state.rides.filter((r) => r.id !== rideId);
+        renderRidesList();
+      });
+
+      socket.on('ride:seats_updated', ({ rideId, seatsLeft, riderName }) => {
+        const r = state.rides.find((x) => x.id === rideId);
+        if (r) {
+          r.seatsLeft = seatsLeft;
+          renderRidesList();
+          if (state.selectedRideId === rideId) drawRideOnMap(r);
+          if (riderName) showToast(`Seat booked by ${riderName} (${seatsLeft} left)`);
+        }
+      });
+
+      socket.on('request:published', (reqObj) => {
+        if (!state.riderRequests.some((x) => x.id === reqObj.id)) {
+          state.riderRequests.unshift(reqObj);
+          renderRiderRequests();
+          showToast(`New passenger request from ${reqObj.name}!`);
+        }
+      });
+
+      socket.on('request:invited', ({ reqId, driverName }) => {
+        const reqObj = state.riderRequests.find((x) => x.id === reqId);
+        if (reqObj) {
+          reqObj.invited = true;
+          renderRiderRequests();
+          if (driverName) showToast(`${driverName} offered a seat!`);
+        }
+      });
+
+      socket.on('chat:message', ({ threadId, thread, msg }) => {
+        if (msg.senderSocketId === socket.id) return; // already rendered locally
+        if (!state.chats[threadId]) {
+          state.chats[threadId] = {
+            id: threadId,
+            name: msg.senderName || thread.name,
+            roleLabel: thread.roleLabel || 'Live Phone',
+            route: thread.route || '',
+            unread: 0,
+            messages: []
+          };
+        }
+        state.chats[threadId].messages.push({ sender: 'them', text: `${msg.senderName}: ${msg.text}`, time: msg.time });
+        const modalOpen = !document.getElementById('chat-modal').classList.contains('hidden');
+        if (modalOpen && state.activeChatId === threadId) {
+          renderChatModal();
+        } else {
+          state.chats[threadId].unread = (state.chats[threadId].unread || 0) + 1;
+          updateChatUnreadBadge();
+          showToast(`New message from ${msg.senderName}`);
+        }
+      });
+
+      // Hook Publish Ride
+      document.getElementById('offer-form').addEventListener('submit', () => {
+        setTimeout(() => {
+          if (state.rides[0] && String(state.rides[0].id).startsWith('r-user-')) {
+            socket.emit('ride:publish', state.rides[0]);
+          }
+        }, 50);
+      });
+
+      // Hook Confirm Booking
+      document.getElementById('confirm-booking-btn').addEventListener('click', () => {
+        const rideId = state.bookingModalRideId;
+        const seats = state.filters.seats;
+        const riderName = (state.user && state.user.name) || 'Mobile Rider';
+        setTimeout(() => {
+          if (rideId) socket.emit('ride:book', { rideId, seats, riderName });
+        }, 50);
+      });
+
+      // Hook Post Ride Request
+      document.getElementById('post-request-form').addEventListener('submit', () => {
+        setTimeout(() => {
+          if (state.riderRequests[0] && String(state.riderRequests[0].id).startsWith('rq-user-')) {
+            socket.emit('request:publish', state.riderRequests[0]);
+          }
+        }, 50);
+      });
+
+      // Hook Invite Passenger
+      document.getElementById('invite-passenger-form').addEventListener('submit', () => {
+        const reqId = state.inviteModalReqId;
+        const driverName = (state.user && state.user.name) || 'Car Owner';
+        const fare = document.getElementById('invite-fare').value;
+        setTimeout(() => {
+          if (reqId) socket.emit('request:invite', { reqId, driverName, fare });
+        }, 50);
+      });
+
+      // Override sendChatMessage to send real-time over Socket.IO without fake auto-reply
+      window.sendChatMessage = function(text) {
+        const msg = text.trim();
+        if (!msg || !state.activeChatId || !state.chats[state.activeChatId]) return;
+        const threadId = state.activeChatId;
+        const t = state.chats[threadId];
+        const time = nowTimeLabel();
+        t.messages.push({ sender: 'me', text: msg, time });
+        renderChatModal();
+        socket.emit('chat:send', {
+          threadId,
+          meta: { name: t.name, roleLabel: t.roleLabel, route: t.route },
+          text: msg,
+          senderName: (state.user && state.user.name) || 'Phone User',
+          time
+        });
+      };
+    });
+  </script>
+</body>
+</html>
